@@ -1,0 +1,95 @@
+import type { Activation, Invocation, UsagePolicy, Event, Receipt } from './contracts.ts';
+import type { Connector } from './sdk.ts';
+import {initial,reduce} from './lifecycle.ts';
+import {policyGate} from './policy.ts';
+import {parseInvocation,parseUsagePolicy,parseEvent} from './validation.ts';
+type Registry={get(id:string):Connector|undefined};
+type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Set<string>;busy:boolean};
+const terminal=(s:string)=>['completed','failed','cancelled'].includes(s);
+/** In-memory coordinator for trusted connectors and host-supplied policy resolution.
+ * Adapter events own sequence numbers after the manager's authorizing/started events.
+ * A lost start acknowledgment is ambiguous; never retry the invocation.
+ */
+export function createExecutionManager(registry:Registry,resolvePolicy:(request:Invocation)=>Promise<UsagePolicy|null>) {
+ const runs=new Map<string,Run>();
+ function get(id:string){const r=runs.get(id);if(!r)throw Error('unknown execution');return r;}
+ function apply(r:Run,e:Event){r.state=reduce(r.state,e);if(e.kind==='artifact')r.artifacts.add(e.artifact.id);}
+ function local(r:Run,kind:'authorizing'|'started'|'failed'|'disconnected'){
+  apply(r,{schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind});
+ }
+ function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts]};}
+ async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
+ return {
+  async start(input:unknown,activation:Activation,signal:AbortSignal):Promise<Receipt>{
+   const request=parseInvocation(input);const a=structuredClone(activation);
+   if(signal.aborted)throw Error('aborted');
+   if(runs.has(request.id))throw Error('duplicate execution');
+   const connector=registry.get(request.binding.connectorId);
+   if(!connector||a.schemaVersion!=='activation/v1'||a.id!==request.binding.activationId||a.connectorId!==connector.descriptor.id)throw Error('activation mismatch');
+   const raw=await resolvePolicy(structuredClone(request));
+   if(!raw)throw Error('missing policy');
+   const policy=parseUsagePolicy(raw);
+   if(!policyGate(request.binding,request.use,policy).allowed)throw Error('policy denied');
+   if(signal.aborted||runs.has(request.id))throw Error('aborted or duplicate execution');
+   const r:Run={request,policy,connector,state:initial(request.id),connection:null,turn:null,artifacts:new Set(),busy:true};
+   runs.set(request.id,r);local(r,'authorizing');
+   let attempted=false;
+   try{
+    const connection=await connector.ports.activation.activate(a,signal);
+    if(typeof connection.connectionRef!=='string'||!connection.connectionRef)throw Error('invalid connection acknowledgment');
+    r.connection=connection.connectionRef;
+    if(signal.aborted||!policyGate(request.binding,request.use,policy).allowed)throw Error('authorization expired or aborted');
+    attempted=true;
+    const ack=await connector.ports.invocation.start(structuredClone(request),signal);
+    if(ack.executionId!==request.id||!(ack.nativeTurnRef===null||typeof ack.nativeTurnRef==='string'&&ack.nativeTurnRef.length>0))throw Error('invalid start acknowledgment');
+    r.turn=ack.nativeTurnRef;local(r,'started');
+   }catch{local(r,attempted?'disconnected':'failed');}
+   finally{r.busy=false;}
+   return receipt(r);
+  },
+  status(id:string){return receipt(get(id));},
+  async pump(id:string,signal:AbortSignal):Promise<Receipt>{
+   const r=get(id);return exclusive(r,async()=>{
+    if(!['running','awaiting_approval','cancelling'].includes(r.state.state))throw Error('not streamable');
+    try{
+     for await(const raw of r.connector.ports.events.events(id,r.state.seq,signal)){
+      const e=parseEvent(raw);apply(r,e);
+      if(terminal(r.state.state)||r.state.state==='disconnected'||r.state.state==='awaiting_approval')break;
+     }
+     if(['running','cancelling'].includes(r.state.state))local(r,'disconnected');
+    }catch{if(!terminal(r.state.state)&&r.state.state!=='disconnected')local(r,'disconnected');}
+    return receipt(r);
+   });
+  },
+  async decide(id:string,approvalId:string,decision:'approve'|'reject',signal:AbortSignal){
+   const r=get(id);return exclusive(r,async()=>{
+    const a=r.state.approval;
+    if(r.state.state!=='awaiting_approval'||!a||a.id!==approvalId||Date.parse(a.expiresAt)<=Date.now()||!a.options.includes(decision)||!r.connector.ports.approval||signal.aborted)throw Error('invalid approval decision');
+    // Command acknowledgment is not an authoritative lifecycle event.
+    try{await r.connector.ports.approval.decide(id,approvalId,decision,signal);}catch{local(r,'disconnected');}
+    return receipt(r);
+   });
+  },
+  async interrupt(id:string,signal:AbortSignal){
+   const r=get(id);return exclusive(r,async()=>{
+    if(!['running','awaiting_approval'].includes(r.state.state)||!r.connector.ports.control||signal.aborted)throw Error('not interruptible');
+    try{await r.connector.ports.control.interrupt(id,signal);}catch{local(r,'disconnected');}
+    return receipt(r);
+   });
+  },
+  async reconcile(id:string,signal:AbortSignal){
+   const r=get(id);return exclusive(r,async()=>{
+    if(r.state.state!=='disconnected'||!r.connector.ports.control||signal.aborted)throw Error('not reconcilable');
+    const e=parseEvent(await r.connector.ports.control.reconcile(id,signal));
+    if(e.kind!=='reconciled')throw Error('expected reconciliation');
+    apply(r,e);return receipt(r);
+   });
+  },
+  async release(id:string){
+   const r=get(id);return exclusive(r,async()=>{
+    if(!terminal(r.state.state))throw Error('execution not terminal');
+    if(r.connection!==null){await r.connector.ports.activation.release(r.connection);r.connection=null;}
+   });
+  }
+ };
+}
