@@ -4,10 +4,11 @@ import type {Connector} from './sdk.ts';
 import {createLocalHttpTransport} from './http-transport.ts';
 import {parseInvocation} from './validation.ts';
 import {buildOllamaMessages} from './ollama-messages.ts';
+import {createOutputVerifier} from './structured-output.ts';
 import {readOllamaThinking,requireOllamaThinking} from './ollama-thinking.ts';
 import {createOllamaOptions,readDeclaredContext,type OllamaLimits} from './ollama-options.ts';
 export interface OllamaConfig {activationId:string;model:string;port?:number;timeoutMs?:number;localOnlyConfirmed:true;limits?:OllamaLimits}
-const capabilities=['input.text','output.text','execution.streaming'] as const;
+const capabilities=['input.text','output.text','execution.streaming','output.json','output.json_schema'] as const;
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const remote=(x:Record<string,unknown>)=>Boolean(x.remote_host||x.remote_model);
 type Chunk={text:string;thinking:string;done:boolean;finishReason:string|null;usage:GenerationUsage};
@@ -31,7 +32,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
  const optionsFor=createOllamaOptions(config.limits);
  const http=createLocalHttpTransport({port:config.port??11434,timeoutMs:config.timeoutMs??120000,routes:[{id:'tags',method:'GET',path:'/api/tags',response:'json'},{id:'show',method:'POST',path:'/api/show',response:'json'},{id:'chat',method:'POST',path:'/api/chat',response:'ndjson'}]});
  const descriptor:ConnectorDescriptor=Object.freeze({schemaVersion:'connector/v1',id:'ollama',version:'0.1.0',ports:Object.freeze(['discovery','activation','invocation','events'] as const)});
- type Run={id:string;abort:AbortController;source:AsyncGenerator<unknown>;first:Chunk|null;reading:boolean;complete:boolean;requested:ReasoningValue|undefined};
+ type Run={id:string;abort:AbortController;source:AsyncGenerator<unknown>;first:Chunk|null;reading:boolean;complete:boolean;requested:ReasoningValue|undefined;verifier?:ReturnType<typeof createOutputVerifier>};
  let lease:string|null=null,activating=false,starting=false,disposed=false,quarantined=false,run:Run|null=null;
  async function inspect(signal:AbortSignal){
   const tags=await http.json('tags',undefined,signal);
@@ -46,7 +47,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
   if(thinking&&reasoningControls.state==='known'&&reasoningControls.values!.some(v=>typeof v==='string'))ids.push('model.reasoning_effort');
   return {descriptor,capabilityIds:ids,reasoningControls,declaredContextTokens:readDeclaredContext(show)};
  }
- async function cleanup(r:Run){r.abort.abort();await r.source.return(undefined).catch(()=>{});}
+ async function cleanup(r:Run){r.verifier=undefined;r.abort.abort();await r.source.return(undefined).catch(()=>{});}
  return {descriptor,ports:{
   discovery:{inspect},
   activation:{async activate(a:Activation,signal:AbortSignal){
@@ -62,6 +63,8 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
    if(disposed||quarantined||!lease||run||starting||signal.aborted||request.schemaVersion!=='invocation/v1'||b.schemaVersion!=='execution-binding/v1'||b.connectorId!==descriptor.id||b.activationId!==activationId||b.engineId!=='ollama'||b.modelId!==model||b.sessionRef!==null||b.accountRef!==null||request.use.authentication!=='none'||request.use.billing!=='local'||request.use.purpose!=='model-inference'||request.contextRefs.length!==0||typeof request.prompt!=='string'||!request.prompt.trim()||Buffer.byteLength(request.prompt)>262144||typeof request.id!=='string'||!request.id)throw Error('unsupported Ollama invocation');
    const requested=request.controls?.reasoning;
    const messages=buildOllamaMessages(request);
+   const verifier=request.outputFormat?createOutputVerifier(request.outputFormat):undefined;
+   if(request.requiredCapabilities.includes('output.json_schema')&&request.outputFormat?.kind!=='json_schema'||request.requiredCapabilities.includes('output.json')&&!verifier)throw Error('explicit output format required');
    let options:ReturnType<typeof optionsFor>;
    starting=true;try{
     const discovered=await inspect(signal);
@@ -70,14 +73,14 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
     options=optionsFor(request.controls,discovered.declaredContextTokens);
     if(disposed||signal.aborted||!lease)throw Error('start aborted');
    }finally{starting=false;}
-   const abort=new AbortController();const source=http.ndjson('chat',{model,messages,stream:true,...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
-   const r:Run={id:request.id,abort,source,first:null,reading:false,complete:false,requested};run=r;
+   const abort=new AbortController();const source=http.ndjson('chat',{model,messages,stream:true,...(verifier?{format:verifier.nativeFormat}:{}),...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
+   const r:Run={id:request.id,abort,source,first:null,reading:false,complete:false,requested,verifier};run=r;
    try{const first=await source.next();if(first.done)throw Error('empty Ollama stream');r.first=decode(first.value,model,requested);if(disposed||signal.aborted)throw Error('start aborted');return {executionId:r.id,nativeTurnRef:null};}
    catch(e){quarantined=true;await cleanup(r);throw e;}
   }},
   events:{async *events(id:string,after:number,signal:AbortSignal):AsyncGenerator<Event>{
    const r=run;if(disposed||!r||r.id!==id||r.reading||r.complete||!r.first||after!==2||quarantined)throw Error('Ollama stream not resumable');
-   r.reading=true;let seq=after;let thinkingObserved=false;
+   r.reading=true;let seq=after;let thinkingObserved=false;const verifier=r.verifier;
    const base=()=>({schemaVersion:'execution-event/v1' as const,executionId:id,seq:++seq,at:new Date().toISOString()});
    const abort=()=>r.abort.abort();signal.addEventListener('abort',abort,{once:true});
    try{
@@ -86,9 +89,9 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
      if(signal.aborted||r.abort.signal.aborted)throw Error('Ollama stream aborted');
      if(chunk.thinking){thinkingObserved=true;yield {...base(),kind:'reasoning_delta',text:chunk.thinking};}
      if(signal.aborted||r.abort.signal.aborted)throw Error('Ollama stream aborted');
-     if(chunk.text)yield {...base(),kind:'text_delta',text:chunk.text};
+     if(chunk.text){verifier?.push(chunk.text);yield {...base(),kind:'text_delta',text:chunk.text};}
      if(signal.aborted||r.abort.signal.aborted)throw Error('Ollama stream aborted');
-     if(chunk.done){await cleanup(r);r.complete=true;yield {...base(),kind:'completed',result:{servedModel:model,finishReason:chunk.finishReason,usage:chunk.usage,reasoningTraceObserved:thinkingObserved}};return;}
+     if(chunk.done){const outputValidation=verifier?.finish(chunk.finishReason);await cleanup(r);r.complete=true;yield {...base(),kind:'completed',result:{servedModel:model,finishReason:chunk.finishReason,usage:chunk.usage,reasoningTraceObserved:thinkingObserved,...(outputValidation?{outputValidation}:{})}};return;}
      const next=await r.source.next();if(next.done)throw Error('Ollama completion unconfirmed');chunk=decode(next.value,model,r.requested);
     }
    }finally{signal.removeEventListener('abort',abort);if(!r.complete){quarantined=true;await cleanup(r);}}
