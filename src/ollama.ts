@@ -3,6 +3,7 @@ import type {Activation,ConnectorDescriptor,Event,Invocation,GenerationUsage,Rea
 import type {Connector} from './sdk.ts';
 import {createLocalHttpTransport} from './http-transport.ts';
 import {parseInvocation} from './validation.ts';
+import {buildOllamaMessages} from './ollama-messages.ts';
 import {readOllamaThinking,requireOllamaThinking} from './ollama-thinking.ts';
 import {createOllamaOptions,readDeclaredContext,type OllamaLimits} from './ollama-options.ts';
 export interface OllamaConfig {activationId:string;model:string;port?:number;timeoutMs?:number;localOnlyConfirmed:true;limits?:OllamaLimits}
@@ -60,6 +61,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
    const request=parseInvocation(input);const b=request.binding;
    if(disposed||quarantined||!lease||run||starting||signal.aborted||request.schemaVersion!=='invocation/v1'||b.schemaVersion!=='execution-binding/v1'||b.connectorId!==descriptor.id||b.activationId!==activationId||b.engineId!=='ollama'||b.modelId!==model||b.sessionRef!==null||b.accountRef!==null||request.use.authentication!=='none'||request.use.billing!=='local'||request.use.purpose!=='model-inference'||request.contextRefs.length!==0||typeof request.prompt!=='string'||!request.prompt.trim()||Buffer.byteLength(request.prompt)>262144||typeof request.id!=='string'||!request.id)throw Error('unsupported Ollama invocation');
    const requested=request.controls?.reasoning;
+   const messages=buildOllamaMessages(request);
    let options:ReturnType<typeof optionsFor>;
    starting=true;try{
     const discovered=await inspect(signal);
@@ -68,7 +70,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
     options=optionsFor(request.controls,discovered.declaredContextTokens);
     if(disposed||signal.aborted||!lease)throw Error('start aborted');
    }finally{starting=false;}
-   const abort=new AbortController();const source=http.ndjson('chat',{model,messages:[{role:'user',content:request.prompt}],stream:true,...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
+   const abort=new AbortController();const source=http.ndjson('chat',{model,messages,stream:true,...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
    const r:Run={id:request.id,abort,source,first:null,reading:false,complete:false,requested};run=r;
    try{const first=await source.next();if(first.done)throw Error('empty Ollama stream');r.first=decode(first.value,model,requested);if(disposed||signal.aborted)throw Error('start aborted');return {executionId:r.id,nativeTurnRef:null};}
    catch(e){quarantined=true;await cleanup(r);throw e;}
