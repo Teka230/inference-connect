@@ -6,18 +6,25 @@ export interface Activation { schemaVersion:'activation/v1'; id:Ref; connectorId
 export interface Binding { schemaVersion:'execution-binding/v1'; id:Ref; consumerRef:Ref; connectorId:Ref; activationId:Ref; engineId:Ref; modelId:Ref|null; accountRef:Ref|null; profileRef:Ref; workspaceRef:Ref|null; sessionRef:Ref|null; fingerprint:string }
 export interface UseContext { trigger:'user'|'programmatic'|'scheduled'|'event'; execution:'interactive'|'headless'|'batch'; authentication:'native'|'api-key'|'oauth'|'none'; billing:'subscription'|'metered-api'|'local'; integration:'personal'|'third-party'|'shared-service'; distribution:'private'|'open-source'|'commercial'; purpose:'agent-task'|'model-inference' }
 export interface UsagePolicy { schemaVersion:'usage-policy/v1'; id:Ref; bindingFingerprint:string; context:UseContext; decision:'allowed'|'conditional'|'denied'|'unverified'; source:string; reviewedAt:string; expiresAt:string; conditions:readonly string[] }
-export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext }
+/** Model-defined exact controls; null means provider default, omission means no override. */
+export type ReasoningValue = boolean|string|null;
+export interface InferenceControls { reasoning:ReasoningValue }
+export interface GenerationUsage { inputTokens?:number; cachedInputTokens?:number; outputTokens?:number; totalDurationNs?:number; loadDurationNs?:number; inputDurationNs?:number; outputDurationNs?:number }
+export interface GenerationResult { servedModel:Ref; finishReason:string|null; usage:GenerationUsage; reasoningTraceObserved:boolean }
+export interface ReasoningControls { state:'known'|'unknown'|'invalid'; values?:readonly (boolean|string)[]; default?:boolean|string }
+export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext; controls?:InferenceControls }
 export interface Conversation { schemaVersion:'conversation/v1'; bindingId:Ref; externalSessionId:Ref; revision:Ref|null; observedAt:string; completeness:'complete'|'partial'|'unknown'; messages:readonly {id:Ref;role:'user'|'assistant'|'tool'|'system';text:string}[] }
 export interface Artifact { schemaVersion:'artifact/v1'; id:Ref; executionId:Ref; nativeTurnRef:Ref|null; mediaType:string; bytes:number; sha256:string; origin:'native-event'|'download'|'workspace'|'response'; attribution:'verified'|'unverified'; contentRef:Ref }
 export interface Approval { schemaVersion:'approval/v1'; id:Ref; executionId:Ref; nativeRequestRef:Ref; description:string; expiresAt:string; options:readonly ('approve'|'reject')[] }
 export type State='created'|'authorizing'|'running'|'awaiting_approval'|'cancelling'|'disconnected'|'completed'|'failed'|'cancelled';
 export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:number; at:string; nativeRef?:Ref } & (
- {kind:'authorizing'|'started'|'disconnected'|'cancel_requested'|'completed'|'failed'|'cancelled'}|
+ {kind:'authorizing'|'started'|'disconnected'|'cancel_requested'|'failed'|'cancelled'}|
+ {kind:'completed';result?:GenerationResult}|
  {kind:'approval_required';approval:Approval}|
  {kind:'approval_decided';approvalId:Ref;decision:'approve'|'reject'}|
  {kind:'reconciled';remoteState:'running'|'awaiting_approval'|'cancelling'|'completed'|'failed'|'cancelled'}|
- {kind:'text_delta';text:string}|{kind:'artifact';artifact:Artifact});
-export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[] }
+ {kind:'text_delta'|'reasoning_delta';text:string}|{kind:'artifact';artifact:Artifact});
+export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult }
 export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null}> }
 export interface ActivationPort { activate(activation:Activation,signal:AbortSignal):Promise<{connectionRef:Ref}>; release(connectionRef:Ref):Promise<void> }
 export interface EventPort { events(executionId:Ref,afterSequence:number,signal:AbortSignal):AsyncIterable<Event> }
@@ -25,5 +32,5 @@ export interface SessionPort { read(binding:Binding,signal:AbortSignal):Promise<
 export interface ApprovalPort { decide(executionId:Ref,approvalId:Ref,decision:'approve'|'reject',signal:AbortSignal):Promise<void> }
 export interface ControlPort { interrupt(executionId:Ref,signal:AbortSignal):Promise<void>; reconcile(executionId:Ref,signal:AbortSignal):Promise<Event> }
 export interface ArtifactPort { list(executionId:Ref,signal:AbortSignal):Promise<readonly Artifact[]>; fetch(ref:Ref,signal:AbortSignal):Promise<Uint8Array> }
-export interface DiscoveryPort { inspect(signal:AbortSignal):Promise<{descriptor:ConnectorDescriptor;capabilityIds:readonly string[]}> }
+export interface DiscoveryPort { inspect(signal:AbortSignal):Promise<{descriptor:ConnectorDescriptor;capabilityIds:readonly string[]; reasoningControls?:ReasoningControls}> }
 export interface UsagePort { inspectUsage(binding:Binding,signal:AbortSignal):Promise<{observedAt:string;remainingRequests:number|null}> }
