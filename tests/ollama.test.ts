@@ -24,7 +24,7 @@ test('Ollama registered ports stream one explicit text request through lifecycle
  let body:unknown;await fixture((res,b)=>{body=b;res.write(chunk('Bon',false));res.end(chunk('jour',true));},async(port,hits)=>{
   const c=connector(port);const registry=createConnectorRegistry();registry.register(c);const p=registry.get('ollama')!.ports;
   assert.equal(p.session,undefined);assert.equal(p.approval,undefined);assert.equal(p.control,undefined);
-  assert.deepEqual((await p.discovery.inspect(signal())).capabilityIds,['input.text','output.text','execution.streaming']);
+  assert.deepEqual((await p.discovery.inspect(signal())).capabilityIds,['input.text','output.text','execution.streaming','output.json','output.json_schema']);
   const lease=await p.activation.activate(a,signal());assert.deepEqual(await p.invocation.start(req,signal()),{executionId:'r',nativeTurnRef:null});
   const events=await collect(c);assert.deepEqual(events.map(e=>e.kind),['text_delta','text_delta','completed']);assert.equal(events.filter(e=>e.kind==='text_delta').map(e=>e.text).join(''),'Bonjour');
   let state=initial('r');for(const [i,kind] of ['authorizing','started'].entries())state=reduce(state,{schemaVersion:'execution-event/v1',executionId:'r',seq:i+1,at:new Date().toISOString(),kind:kind as 'started'|'authorizing'});for(const e of events)state=reduce(state,e);assert.equal(state.state,'completed');
