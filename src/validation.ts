@@ -18,7 +18,7 @@ const invocation=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt
 const policy=shape({schemaVersion:one('usage-policy/v1'),id:str,bindingFingerprint:str,context:use,decision:one('allowed','conditional','denied','unverified'),source:v=>typeof v==='string'&&v.length<=2048&&/^https:\/\/[^\s]+$/.test(v),reviewedAt:date,expiresAt:date,conditions:arr(str)});
 const approval=shape({schemaVersion:one('approval/v1'),id:str,executionId:str,nativeRequestRef:str,description:txt,expiresAt:date,options:v=>arr(one('approve','reject'),2)(v)&&Array.isArray(v)&&v.length>0&&new Set(v).size===v.length});
 const artifact=shape({schemaVersion:one('artifact/v1'),id:str,executionId:str,nativeTurnRef:nullable(str),mediaType:str,bytes:integer,sha256:v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),origin:one('native-event','download','workspace','response'),attribution:one('verified','unverified'),contentRef:str});
-const base={schemaVersion:one('execution-event/v1'),executionId:str,seq:v=>integer(v)&&v!==0,at:date};
+const base={schemaVersion:one('execution-event/v1'),executionId:str,seq:(v:unknown)=>integer(v)&&v!==0,at:date};
 const variants:Record<string,Record<string,Check>>={authorizing:{},started:{},disconnected:{},cancel_requested:{},completed:{},failed:{},cancelled:{},approval_required:{approval},approval_decided:{approvalId:str,decision:one('approve','reject')},reconciled:{remoteState:one('running','awaiting_approval','cancelling','completed','failed','cancelled')},text_delta:{text:txt},artifact:{artifact}};
 const event:Check=v=>{
  if(!v||typeof v!=='object')return false;
