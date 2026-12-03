@@ -4,7 +4,8 @@ import type {Connector} from './sdk.ts';
 import {createLocalHttpTransport} from './http-transport.ts';
 import {parseInvocation} from './validation.ts';
 import {readOllamaThinking,requireOllamaThinking} from './ollama-thinking.ts';
-export interface OllamaConfig {activationId:string;model:string;port?:number;timeoutMs?:number;localOnlyConfirmed:true}
+import {createOllamaOptions,readDeclaredContext,type OllamaLimits} from './ollama-options.ts';
+export interface OllamaConfig {activationId:string;model:string;port?:number;timeoutMs?:number;localOnlyConfirmed:true;limits?:OllamaLimits}
 const capabilities=['input.text','output.text','execution.streaming'] as const;
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const remote=(x:Record<string,unknown>)=>Boolean(x.remote_host||x.remote_model);
@@ -26,6 +27,7 @@ function decode(raw:unknown,model:string,requested:ReasoningValue|undefined):Chu
 export function createOllamaConnector(config:OllamaConfig):Connector & {dispose():Promise<void>} {
  const {activationId,model}=config;
  if(!/^[a-zA-Z0-9._-]{1,128}$/.test(activationId)||typeof model!=='string'||!/^[a-zA-Z0-9._/-]+:[a-zA-Z0-9._-]+$/.test(model)||model.length>256||/(?:^|[:_-])cloud(?:$|[:_-])/i.test(model)||config.localOnlyConfirmed!==true)throw Error('invalid Ollama config');
+ const optionsFor=createOllamaOptions(config.limits);
  const http=createLocalHttpTransport({port:config.port??11434,timeoutMs:config.timeoutMs??120000,routes:[{id:'tags',method:'GET',path:'/api/tags',response:'json'},{id:'show',method:'POST',path:'/api/show',response:'json'},{id:'chat',method:'POST',path:'/api/chat',response:'ndjson'}]});
  const descriptor:ConnectorDescriptor=Object.freeze({schemaVersion:'connector/v1',id:'ollama',version:'0.1.0',ports:Object.freeze(['discovery','activation','invocation','events'] as const)});
  type Run={id:string;abort:AbortController;source:AsyncGenerator<unknown>;first:Chunk|null;reading:boolean;complete:boolean;requested:ReasoningValue|undefined};
@@ -41,7 +43,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
   const thinking=reasoningControls.state==='known'?reasoningControls.values!.some(v=>v!==false):show.capabilities.includes('thinking');
   const ids:string[]=[...capabilities];if(thinking)ids.push('model.reasoning');
   if(thinking&&reasoningControls.state==='known'&&reasoningControls.values!.some(v=>typeof v==='string'))ids.push('model.reasoning_effort');
-  return {descriptor,capabilityIds:ids,reasoningControls};
+  return {descriptor,capabilityIds:ids,reasoningControls,declaredContextTokens:readDeclaredContext(show)};
  }
  async function cleanup(r:Run){r.abort.abort();await r.source.return(undefined).catch(()=>{});}
  return {descriptor,ports:{
@@ -58,13 +60,15 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
    const request=parseInvocation(input);const b=request.binding;
    if(disposed||quarantined||!lease||run||starting||signal.aborted||request.schemaVersion!=='invocation/v1'||b.schemaVersion!=='execution-binding/v1'||b.connectorId!==descriptor.id||b.activationId!==activationId||b.engineId!=='ollama'||b.modelId!==model||b.sessionRef!==null||b.accountRef!==null||request.use.authentication!=='none'||request.use.billing!=='local'||request.use.purpose!=='model-inference'||request.contextRefs.length!==0||typeof request.prompt!=='string'||!request.prompt.trim()||Buffer.byteLength(request.prompt)>262144||typeof request.id!=='string'||!request.id)throw Error('unsupported Ollama invocation');
    const requested=request.controls?.reasoning;
+   let options:ReturnType<typeof optionsFor>;
    starting=true;try{
     const discovered=await inspect(signal);
     if(request.requiredCapabilities.some(c=>!discovered.capabilityIds.includes(c)))throw Error('unsupported Ollama capability');
     if(requested!==undefined)requireOllamaThinking(discovered.reasoningControls,requested);
+    options=optionsFor(request.controls,discovered.declaredContextTokens);
     if(disposed||signal.aborted||!lease)throw Error('start aborted');
    }finally{starting=false;}
-   const abort=new AbortController();const source=http.ndjson('chat',{model,messages:[{role:'user',content:request.prompt}],stream:true,...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
+   const abort=new AbortController();const source=http.ndjson('chat',{model,messages:[{role:'user',content:request.prompt}],stream:true,...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
    const r:Run={id:request.id,abort,source,first:null,reading:false,complete:false,requested};run=r;
    try{const first=await source.next();if(first.done)throw Error('empty Ollama stream');r.first=decode(first.value,model,requested);if(disposed||signal.aborted)throw Error('start aborted');return {executionId:r.id,nativeTurnRef:null};}
    catch(e){quarantined=true;await cleanup(r);throw e;}

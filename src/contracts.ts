@@ -8,7 +8,13 @@ export interface UseContext { trigger:'user'|'programmatic'|'scheduled'|'event';
 export interface UsagePolicy { schemaVersion:'usage-policy/v1'; id:Ref; bindingFingerprint:string; context:UseContext; decision:'allowed'|'conditional'|'denied'|'unverified'; source:string; reviewedAt:string; expiresAt:string; conditions:readonly string[] }
 /** Model-defined exact controls; null means provider default, omission means no override. */
 export type ReasoningValue = boolean|string|null;
-export interface InferenceControls { reasoning:ReasoningValue }
+export interface InferenceControls {
+ reasoning?:ReasoningValue;
+ temperature?:number; topK?:number; topP?:number; minP?:number; seed?:number;
+ contextTokens?:number; maxOutputTokens?:number;
+ repeatPenalty?:number; repeatLastN?:number; presencePenalty?:number; frequencyPenalty?:number;
+ stopSequences?:readonly string[];
+}
 export interface GenerationUsage { inputTokens?:number; cachedInputTokens?:number; outputTokens?:number; totalDurationNs?:number; loadDurationNs?:number; inputDurationNs?:number; outputDurationNs?:number }
 export interface GenerationResult { servedModel:Ref; finishReason:string|null; usage:GenerationUsage; reasoningTraceObserved:boolean }
 export interface ReasoningControls { state:'known'|'unknown'|'invalid'; values?:readonly (boolean|string)[]; default?:boolean|string }
@@ -24,7 +30,7 @@ export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:n
  {kind:'approval_decided';approvalId:Ref;decision:'approve'|'reject'}|
  {kind:'reconciled';remoteState:'running'|'awaiting_approval'|'cancelling'|'completed'|'failed'|'cancelled'}|
  {kind:'text_delta'|'reasoning_delta';text:string}|{kind:'artifact';artifact:Artifact});
-export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult }
+export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult; requestedControls?:InferenceControls }
 export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null}> }
 export interface ActivationPort { activate(activation:Activation,signal:AbortSignal):Promise<{connectionRef:Ref}>; release(connectionRef:Ref):Promise<void> }
 export interface EventPort { events(executionId:Ref,afterSequence:number,signal:AbortSignal):AsyncIterable<Event> }

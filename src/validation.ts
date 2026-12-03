@@ -1,4 +1,4 @@
-import type { Invocation, UsagePolicy, Event, Approval, Artifact, Binding, UseContext, ReasoningValue } from './contracts.ts';
+import type { Invocation, UsagePolicy, Event, Approval, Artifact, Binding, UseContext, ReasoningValue, InferenceControls } from './contracts.ts';
 type Check = (v:unknown)=>boolean;
 const str:Check=v=>typeof v==='string'&&v.length>0&&v.length<=1024;
 const txt:Check=v=>typeof v==='string'&&v.length<=262144;
@@ -15,7 +15,8 @@ const shape=(fields:Record<string,Check>,optional:Record<string,Check>={}):Check
 const use=shape({trigger:one('user','programmatic','scheduled','event'),execution:one('interactive','headless','batch'),authentication:one('native','api-key','oauth','none'),billing:one('subscription','metered-api','local'),integration:one('personal','third-party','shared-service'),distribution:one('private','open-source','commercial'),purpose:one('agent-task','model-inference')});
 const binding=shape({schemaVersion:one('execution-binding/v1'),id:str,consumerRef:str,connectorId:str,activationId:str,engineId:str,modelId:nullable(str),accountRef:nullable(str),profileRef:str,workspaceRef:nullable(str),sessionRef:nullable(str),fingerprint:str});
 export const isReasoningValue=(v:unknown):v is ReasoningValue=>v===null||typeof v==='boolean'||typeof v==='string'&&v.length>0&&v.length<=64&&v.trim()===v&&!/[\x00-\x1f\x7f]/.test(v);
-const controls=shape({reasoning:isReasoningValue});
+const range=(min:number,max:number,whole=false):Check=>v=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max&&(!whole||Number.isSafeInteger(v));
+const controls=shape({},{reasoning:isReasoningValue,temperature:range(0,2),topK:range(0,1024,true),topP:range(0,1),minP:range(0,1),seed:range(0,2147483647,true),contextTokens:range(1,131072,true),maxOutputTokens:range(1,32768,true),repeatPenalty:range(0.01,4),repeatLastN:range(-1,131072,true),presencePenalty:range(-2,2),frequencyPenalty:range(-2,2),stopSequences:v=>Array.isArray(v)&&v.length<=16&&Array.from(v).every(s=>typeof s==='string'&&s.length>0&&Buffer.byteLength(s)<=1024&&!s.includes('\0'))});
 const generationUsage=shape({},{inputTokens:integer,cachedInputTokens:integer,outputTokens:integer,totalDurationNs:integer,loadDurationNs:integer,inputDurationNs:integer,outputDurationNs:integer});
 const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:generationUsage,reasoningTraceObserved:v=>typeof v==='boolean'});
 const invocation=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls});
@@ -34,6 +35,7 @@ function parse<T>(v:unknown,check:Check,label:string):T{
  if(!check(v))throw Error('invalid '+label);
  return structuredClone(v) as T;
 }
+export const parseInferenceControls=(v:unknown)=>parse<InferenceControls>(v,controls,'inference controls');
 export const parseBinding=(v:unknown)=>parse<Binding>(v,binding,'binding');
 export const parseUseContext=(v:unknown)=>parse<UseContext>(v,use,'use context');
 export const parseInvocation=(v:unknown)=>parse<Invocation>(v,invocation,'invocation');
