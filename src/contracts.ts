@@ -18,7 +18,9 @@ export interface InferenceControls {
 export interface GenerationUsage { inputTokens?:number; cachedInputTokens?:number; outputTokens?:number; totalDurationNs?:number; loadDurationNs?:number; inputDurationNs?:number; outputDurationNs?:number }
 export interface GenerationResult { servedModel:Ref; finishReason:string|null; usage:GenerationUsage; reasoningTraceObserved:boolean }
 export interface ReasoningControls { state:'known'|'unknown'|'invalid'; values?:readonly (boolean|string)[]; default?:boolean|string }
-export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext; controls?:InferenceControls }
+/** Caller-owned text history; never an assertion of a native provider session. */
+export interface ConversationContext {system?:string;history?:readonly {role:'user'|'assistant';content:string}[]}
+export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext; controls?:InferenceControls; conversation?:ConversationContext }
 export interface Conversation { schemaVersion:'conversation/v1'; bindingId:Ref; externalSessionId:Ref; revision:Ref|null; observedAt:string; completeness:'complete'|'partial'|'unknown'; messages:readonly {id:Ref;role:'user'|'assistant'|'tool'|'system';text:string}[] }
 export interface Artifact { schemaVersion:'artifact/v1'; id:Ref; executionId:Ref; nativeTurnRef:Ref|null; mediaType:string; bytes:number; sha256:string; origin:'native-event'|'download'|'workspace'|'response'; attribution:'verified'|'unverified'; contentRef:Ref }
 export interface Approval { schemaVersion:'approval/v1'; id:Ref; executionId:Ref; nativeRequestRef:Ref; description:string; expiresAt:string; options:readonly ('approve'|'reject')[] }
