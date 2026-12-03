@@ -9,10 +9,10 @@ const model='fixture:latest';const signal=()=>new AbortController().signal;
 const a:Activation={schemaVersion:'activation/v1',id:'local',connectorId:'ollama',kind:'attach',transport:'http',protocol:'ollama-http',ownership:'borrowed',lifecycle:'one-shot'};
 const req:Invocation={schemaVersion:'invocation/v1',id:'r',binding:{schemaVersion:'execution-binding/v1',id:'b',consumerRef:'test',connectorId:'ollama',activationId:'local',engineId:'ollama',modelId:model,accountRef:null,profileRef:'local',workspaceRef:null,sessionRef:null,fingerprint:'fixture'},prompt:'hello; $(echo literal)',contextRefs:[],requiredCapabilities:['output.text'],use:{trigger:'user',execution:'interactive',authentication:'none',billing:'local',integration:'personal',distribution:'private',purpose:'model-inference'}};
 const chunk=(content:string,done:boolean,m=model)=>JSON.stringify({model:m,message:{role:'assistant',content},done})+'\n';
-async function fixture(chat:(res:ServerResponse,body:unknown)=>void,fn:(port:number,hits:()=>number)=>Promise<void>,opts:{missing?:boolean;remote?:boolean;embedding?:boolean}={}){
+async function fixture(chat:(res:ServerResponse,body:unknown)=>void,fn:(port:number,hits:()=>number)=>Promise<void>,opts:{missing?:boolean;remote?:boolean;embedding?:boolean;thinking?:unknown;thinkingFlag?:boolean}={}){
  let hits=0;const server=createServer((r,s)=>{
   if(r.url==='/api/tags'){s.setHeader('content-type','application/json');s.end(JSON.stringify({models:opts.missing?[]:[{name:model,model,...(opts.remote?{remote_host:'cloud.example'}:{})}]}));return;}
-  if(r.url==='/api/show'){r.resume();s.setHeader('content-type','application/json');s.end(JSON.stringify({capabilities:opts.embedding?['embedding']:['completion']}));return;}
+  if(r.url==='/api/show'){r.resume();s.setHeader('content-type','application/json');s.end(JSON.stringify({capabilities:opts.embedding?['embedding']:['completion',...(opts.thinkingFlag?['thinking']:[])],...(opts.thinking!==undefined?{thinking:opts.thinking}:{})}));return;}
   if(r.url==='/api/chat'){hits++;let b='';r.on('data',x=>b+=x);r.on('end',()=>{s.setHeader('content-type','application/x-ndjson');chat(s,JSON.parse(b));});return;}
   s.writeHead(404);s.end();
  });await new Promise<void>((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);});
@@ -72,4 +72,36 @@ test('abandoning manager stream marks remote state unknown and prevents second s
    assert.equal(m.status('r').state,'disconnected');await assert.rejects(m.start(req,a,signal()));assert.equal(hits(),1);
   }finally{await c.dispose();}
  });
+});
+
+test('Ollama exact reasoning value and mixed thinking/text reach application separately with usage',async()=>{
+ const {createExecutionManager}=await import('../src/execution-manager.ts');let body:unknown;
+ await fixture((res,b)=>{body=b;res.write(JSON.stringify({model,message:{role:'assistant',content:'Bon',thinking:'provider trace'},done:false})+'\n');res.end(JSON.stringify({model,message:{role:'assistant',content:'jour'},done:true,done_reason:'length',eval_count:17,prompt_eval_count:8,prompt_eval_cached_count:3,total_duration:900})+'\n');},async(port,hits)=>{
+  const c=connector(port);const registry=createConnectorRegistry();registry.register(c);
+  const discovered=await c.ports.discovery.inspect(signal());assert.deepEqual(discovered.reasoningControls,{state:'known',values:['low','medium','high'],default:'medium'});assert.ok(discovered.capabilityIds.includes('model.reasoning_effort'));
+  const m=createExecutionManager(registry,async r=>({schemaVersion:'usage-policy/v1',id:'fixture-policy',bindingFingerprint:r.binding.fingerprint,context:r.use,decision:'allowed',source:'https://example.invalid/fixture',reviewedAt:'2020-01-01T00:00:00.000Z',expiresAt:'2099-01-01T00:00:00.000Z',conditions:[]}));
+  try{const r={...req,controls:{reasoning:'high'},requiredCapabilities:['model.reasoning_effort']};assert.equal((await m.start(r,a,signal())).state,'running');const events:Event[]=[];for await(const e of m.stream('r',signal()))events.push(e);
+   assert.deepEqual(events.map(e=>e.kind),['reasoning_delta','text_delta','text_delta','completed']);assert.equal(events[0].kind==='reasoning_delta'&&events[0].text,'provider trace');assert.equal(events.filter(e=>e.kind==='text_delta').map(e=>e.text).join(''),'Bonjour');
+   assert.equal((body as {think:unknown}).think,'high');assert.equal(hits(),1);assert.equal(m.status('r').servedModel,model);assert.deepEqual(m.status('r').generationResult,{servedModel:model,finishReason:'length',usage:{inputTokens:8,cachedInputTokens:3,outputTokens:17,totalDurationNs:900},reasoningTraceObserved:true});await m.release('r');
+  }finally{await c.dispose();}
+ },{thinking:{values:['low','medium','high'],default:'medium'},thinkingFlag:true});
+});
+test('unsupported exact values, absent and malformed metadata reject before chat',async()=>{
+ for(const thinking of [{values:['low','medium','high'],default:'medium'},undefined,{values:[true,false],default:'bad'}])await fixture(res=>res.end(),async(port,hits)=>{
+  const c=connector(port);const lease=await c.ports.activation.activate(a,signal());for(const value of [false,'extra-high'])await assert.rejects(c.ports.invocation.start({...req,controls:{reasoning:value}},signal()),/thinking control/);
+  assert.equal(hits(),0);await c.ports.activation.release(lease.connectionRef);await c.dispose();
+ },{thinking,thinkingFlag:true});
+});
+test('explicit boolean and provider default are distinct requests',async()=>{
+ for(const value of [false,true,null]){
+  let body:unknown;await fixture((res,b)=>{body=b;res.end(chunk('ok',true));},async(port,hits)=>{
+   const c=connector(port);const lease=await c.ports.activation.activate(a,signal());await c.ports.invocation.start({...req,controls:{reasoning:value}},signal());await collect(c);
+   assert.equal(Object.hasOwn(body as object,'think'),value!==null);if(value!==null)assert.equal((body as {think:unknown}).think,value);assert.equal(hits(),1);await c.ports.activation.release(lease.connectionRef);await c.dispose();
+  },{thinking:{values:[true,false],default:true},thinkingFlag:true});
+ }
+});
+test('explicit off with contradictory trace is rejected rather than silently accepted',async()=>{
+ await fixture(res=>res.end(JSON.stringify({model,message:{role:'assistant',content:'answer',thinking:'unexpected'},done:true})+'\n'),async(port,hits)=>{
+  const c=connector(port);await c.ports.activation.activate(a,signal());await assert.rejects(c.ports.invocation.start({...req,controls:{reasoning:false}},signal()),/despite exact off/);assert.equal(hits(),1);await c.dispose();
+ },{thinking:{values:[true,false],default:true},thinkingFlag:true});
 });
