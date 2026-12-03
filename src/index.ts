@@ -15,3 +15,5 @@ export * from './ollama-inventory.ts';
 export * from './ollama-options.ts';
 export * from './ollama-messages.ts';
 export * from './structured-output.ts';
+export * from './generation-mode.ts';
+export * from './ollama-generate.ts';
