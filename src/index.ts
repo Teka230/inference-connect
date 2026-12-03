@@ -8,3 +8,4 @@ export * from './process-activator.ts';
 export * from './cli-activator.ts';
 export * from './jsonl.ts';
 export * from './jsonrpc.ts';
+export * from './http-transport.ts';
