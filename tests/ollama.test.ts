@@ -120,3 +120,27 @@ test('unsupported resource override and malformed controls never reach chat',asy
   for(const controls of [{contextTokens:8192},{maxOutputTokens:513},{maxOutputTokens:-1},{temperature:NaN},{num_gpu:1}])await assert.rejects(c.ports.invocation.start({...req,controls},signal()));assert.equal(hits(),0);await c.ports.activation.release(lease.connectionRef);await c.dispose();
  },{modelInfo:{'general.architecture':'fixture','fixture.context_length':8192}});
 });
+
+test('caller-owned conversation and system instruction arrive in order through manager',async()=>{
+ const {createExecutionManager}=await import('../src/execution-manager.ts');let body:unknown;
+ await fixture((res,b)=>{body=b;res.end(chunk('ok',true));},async(port,hits)=>{
+  const c=connector(port);const registry=createConnectorRegistry();registry.register(c);
+  const m=createExecutionManager(registry,async r=>({schemaVersion:'usage-policy/v1',id:'fixture-policy',bindingFingerprint:r.binding.fingerprint,context:r.use,decision:'allowed',source:'https://example.invalid/fixture',reviewedAt:'2020-01-01T00:00:00.000Z',expiresAt:'2099-01-01T00:00:00.000Z',conditions:[]}));
+  const conversation={system:'  Réponds en français.\n',history:[{role:'user' as const,content:'Première question'},{role:'assistant' as const,content:'Réponse précédente'}]};
+  try{assert.equal((await m.start({...req,conversation,controls:{temperature:0}},a,signal())).state,'running');await m.pump('r',signal());assert.deepEqual(body,{model,messages:[{role:'system',content:conversation.system},...conversation.history,{role:'user',content:req.prompt}],stream:true,options:{temperature:0}});assert.equal(m.status('r').nativeSessionRef,null);assert.equal(hits(),1);await m.release('r');}finally{await c.dispose();}
+ });
+});
+test('invalid history, sparse arrays, unknown fields and combined UTF-8 limit fail before chat',async()=>{
+ await fixture(res=>res.end(),async(port,hits)=>{const c=connector(port);const lease=await c.ports.activation.activate(a,signal());
+  const invalid=[{history:[{role:'assistant',content:'x'},{role:'user',content:'y'}]},{history:[{role:'user',content:'x'}]},{history:[{role:'user',content:'x'},{role:'tool',content:'y'}]},{history:Array(2)},{history:[{role:'user',content:'x'},{role:'assistant',content:'y',thinking:'hidden'}]},{system:' '},{system:'é'.repeat(131072)},{system:'x',sessionId:'s'}];
+  for(const conversation of invalid)await assert.rejects(c.ports.invocation.start({...req,conversation},signal()),/invalid invocation/);
+  assert.equal(hits(),0);await c.ports.activation.release(lease.connectionRef);await c.dispose();
+ });
+});
+test('two caller-owned turns reuse a released connector without hidden history',async()=>{
+ const bodies:unknown[]=[];await fixture((res,b)=>{bodies.push(b);res.end(chunk('ok',true));},async(port,hits)=>{
+  const c=connector(port);const first=await c.ports.activation.activate(a,signal());await c.ports.invocation.start({...req,conversation:{system:'first'}},signal());await collect(c);await c.ports.activation.release(first.connectionRef);
+  const second=await c.ports.activation.activate(a,signal());await c.ports.invocation.start({...req,id:'r2',prompt:'second'},signal());for await(const _ of c.ports.events.events('r2',2,signal())){}await c.ports.activation.release(second.connectionRef);await c.dispose();
+  assert.deepEqual(bodies,[{model,messages:[{role:'system',content:'first'},{role:'user',content:req.prompt}],stream:true},{model,messages:[{role:'user',content:'second'}],stream:true}]);assert.equal(hits(),2);
+ });
+});
