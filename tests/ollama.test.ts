@@ -48,3 +48,28 @@ test('wrong model acknowledgment is rejected; borrowed daemon remains untouched'
 test('aborting consumption does not claim remote cancellation',async()=>{
  await fixture(res=>{res.write(chunk('partial',false));},async(port,hits)=>{const c=connector(port);await c.ports.activation.activate(a,signal());await c.ports.invocation.start(req,signal());const ac=new AbortController();const it=c.ports.events.events('r',2,ac.signal)[Symbol.asyncIterator]();assert.equal((await it.next()).value?.kind,'text_delta');ac.abort();await assert.rejects(it.next());assert.equal(hits(),1);await c.dispose();});
 });
+
+test('Ollama through Execution Manager delivers text and terminal event to application',async()=>{
+ const {createExecutionManager}=await import('../src/execution-manager.ts');
+ await fixture(res=>{res.write(chunk('Bon',false));res.end(chunk('jour',true));},async(port,hits)=>{
+  const c=connector(port);const registry=createConnectorRegistry();registry.register(c);
+  const m=createExecutionManager(registry,async r=>({schemaVersion:'usage-policy/v1',id:'fixture-policy',bindingFingerprint:r.binding.fingerprint,context:r.use,decision:'allowed',source:'https://example.invalid/fixture',reviewedAt:'2020-01-01T00:00:00.000Z',expiresAt:'2099-01-01T00:00:00.000Z',conditions:[]}));
+  try{
+   assert.equal((await m.start(req,a,signal())).state,'running');const events:Event[]=[];
+   for await(const e of m.stream('r',signal()))events.push(e);
+   assert.deepEqual(events.map(e=>e.kind),['text_delta','text_delta','completed']);assert.equal(events.filter(e=>e.kind==='text_delta').map(e=>e.text).join(''),'Bonjour');
+   assert.equal(m.status('r').state,'completed');assert.equal(hits(),1);await m.release('r');
+  }finally{await c.dispose();}
+ });
+});
+test('abandoning manager stream marks remote state unknown and prevents second start',async()=>{
+ const {createExecutionManager}=await import('../src/execution-manager.ts');
+ await fixture(res=>{res.write(chunk('partial',false));},async(port,hits)=>{
+  const c=connector(port);const registry=createConnectorRegistry();registry.register(c);
+  const m=createExecutionManager(registry,async r=>({schemaVersion:'usage-policy/v1',id:'fixture-policy',bindingFingerprint:r.binding.fingerprint,context:r.use,decision:'allowed',source:'https://example.invalid/fixture',reviewedAt:'2020-01-01T00:00:00.000Z',expiresAt:'2099-01-01T00:00:00.000Z',conditions:[]}));
+  try{
+   await m.start(req,a,signal());for await(const e of m.stream('r',signal())){assert.equal(e.kind,'text_delta');break;}
+   assert.equal(m.status('r').state,'disconnected');await assert.rejects(m.start(req,a,signal()));assert.equal(hits(),1);
+  }finally{await c.dispose();}
+ });
+});
