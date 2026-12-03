@@ -5,3 +5,4 @@ export * from './sdk.ts';
 export * from './validation.ts';
 export * from './execution-manager.ts';
 export * from './process-activator.ts';
+export * from './cli-activator.ts';
