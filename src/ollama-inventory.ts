@@ -1,5 +1,6 @@
 import {createLocalHttpTransport} from './http-transport.ts';
 import {readOllamaThinking} from './ollama-thinking.ts';
+import {readDeclaredContext} from './ollama-options.ts';
 import type {ReasoningControls} from './contracts.ts';
 type Observation<T> = {state:'observed';value:T}|{state:'unavailable'|'invalid'|'not_requested'};
 export interface OllamaModel {name:string;digest:string|null;sizeBytes:number|null;family:string|null;quantization:string|null;parameterSize:string|null;remoteHint:boolean}
@@ -27,8 +28,7 @@ function resident(v:unknown):OllamaResident{
 }
 function details(v:unknown,m:OllamaModel):OllamaDetails{
  if(!obj(v)||!Array.isArray(v.capabilities)||v.capabilities.length>128||v.capabilities.some(x=>typeof x!=='string'||!/^[a-z][a-z0-9_.-]{0,63}$/.test(x))||new Set(v.capabilities).size!==v.capabilities.length)throw Error('invalid model capabilities');
- const info=obj(v.model_info)?v.model_info:{};const arch=info['general.architecture'];
- const ctx=typeof arch==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(arch)?positive(info[arch+'.context_length']):null;
+ const ctx=readDeclaredContext(v);
  return {model:{...m,remoteHint:m.remoteHint||remote(v)},nativeCapabilities:[...v.capabilities],reasoning:readOllamaThinking(v),declaredContextTokens:ctx};
 }
 /** Passive observations only; never loads, downloads, invokes or mutates a model. */
