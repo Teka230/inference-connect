@@ -1,0 +1,9 @@
+# IC-3C2: Caller-owned conversation context
+
+Adds an optional conversation block to invocation/v1, with system and history fields. The existing required prompt is the current user message. The Ollama adapter maps system, completed historical user/assistant pairs, and the current prompt into the native messages array without rewriting, summarizing, truncating or appending hidden instructions. Omitted conversation preserves the original one-message request.
+
+This alpha intentionally accepts text-only completed alternating user/assistant pairs, at most 128 historical messages. System and history messages must be nonempty and contain no NUL. Total UTF-8 bytes of system/history/current prompt must not exceed 262144 at invocation validation. This is a conservative input bound, not a token count or a guarantee of effective model context allocation. The actual model may truncate its context. No tool-result messages, images, historical reasoning traces, native session resume, or automatic memory. The application owns selection, storage, privacy and authorization of the submitted history; validation is structural, not proof of message provenance. The existing in-memory manager retains the request snapshot until its instance is discarded; release does not erase the request. Do not expose system-message control to untrusted clients without host authorization.
+
+Qualification: Node 22.16.0 full local fixture suite 70/70 passes (three new tests), strict source typecheck passes with locally installed Node declarations. Tests cover manager-to-HTTP ordering and whitespace, malformed history and aggregate UTF-8 limit before chat, and connector reuse without hidden history. No live model or GitHub Actions. No claim that all models honor the system instructions. No automatic retries.
+
+Next: structured outputs and raw generation, then vision, embeddings and tool calling. Native agent sessions remain separate from caller-owned model conversation context.
