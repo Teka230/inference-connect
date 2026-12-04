@@ -32,7 +32,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
  const {activationId,model}=config;
  if(!/^[a-zA-Z0-9._-]{1,128}$/.test(activationId)||typeof model!=='string'||!/^[a-zA-Z0-9._/-]+:[a-zA-Z0-9._-]+$/.test(model)||model.length>256||/(?:^|[:_-])cloud(?:$|[:_-])/i.test(model)||config.localOnlyConfirmed!==true)throw Error('invalid Ollama config');
  const optionsFor=createOllamaOptions(config.limits);
- const http=createLocalHttpTransport({port:config.port??11434,timeoutMs:config.timeoutMs??120000,routes:[{id:'tags',method:'GET',path:'/api/tags',response:'json'},{id:'show',method:'POST',path:'/api/show',response:'json'},{id:'chat',method:'POST',path:'/api/chat',response:'ndjson'},{id:'generate',method:'POST',path:'/api/generate',response:'ndjson'}]});
+ const http=createLocalHttpTransport({port:config.port??11434,timeoutMs:config.timeoutMs??120000,maxRequestBytes:4194304,routes:[{id:'tags',method:'GET',path:'/api/tags',response:'json'},{id:'show',method:'POST',path:'/api/show',response:'json'},{id:'chat',method:'POST',path:'/api/chat',response:'ndjson'},{id:'generate',method:'POST',path:'/api/generate',response:'ndjson'}]});
  const descriptor:ConnectorDescriptor=Object.freeze({schemaVersion:'connector/v1',id:'ollama',version:'0.1.0',ports:Object.freeze(['discovery','activation','invocation','events'] as const)});
  type Run={id:string;abort:AbortController;source:AsyncGenerator<unknown>;first:Chunk|null;reading:boolean;complete:boolean;requested:ReasoningValue|undefined;route:'chat'|'generate';verifier?:ReturnType<typeof createOutputVerifier>};
  let lease:string|null=null,activating=false,starting=false,disposed=false,quarantined=false,run:Run|null=null;
@@ -45,7 +45,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
   if(!obj(show)||remote(show)||!Array.isArray(show.capabilities)||!show.capabilities.includes('completion'))throw Error('text completion not discovered');
   const reasoningControls=readOllamaThinking(show);
   const thinking=reasoningControls.state==='known'?reasoningControls.values!.some(v=>v!==false):show.capabilities.includes('thinking');
-  const ids:string[]=[...capabilities];if(thinking)ids.push('model.reasoning');
+  const ids:string[]=[...capabilities];if(show.capabilities.includes('vision'))ids.push('input.image');if(thinking)ids.push('model.reasoning');
   if(thinking&&reasoningControls.state==='known'&&reasoningControls.values!.some(v=>typeof v==='string'))ids.push('model.reasoning_effort');
   return {descriptor,capabilityIds:ids,reasoningControls,declaredContextTokens:readDeclaredContext(show),generationModes:availableGenerationModes(show.capabilities),nativeCapabilities:[...show.capabilities]};
  }
@@ -63,6 +63,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
   invocation:{async start(input:Invocation,signal:AbortSignal){
    const request=parseInvocation(input);const b=request.binding;
    if(disposed||quarantined||!lease||run||starting||signal.aborted||request.schemaVersion!=='invocation/v1'||b.schemaVersion!=='execution-binding/v1'||b.connectorId!==descriptor.id||b.activationId!==activationId||b.engineId!=='ollama'||b.modelId!==model||b.sessionRef!==null||b.accountRef!==null||request.use.authentication!=='none'||request.use.billing!=='local'||request.use.purpose!=='model-inference'||request.contextRefs.length!==0||typeof request.prompt!=='string'||!request.prompt.trim()||Buffer.byteLength(request.prompt)>262144||typeof request.id!=='string'||!request.id)throw Error('unsupported Ollama invocation');
+   if(request.requiredCapabilities.includes('input.image')&&!request.images)throw Error('explicit image input required');
    const requested=request.controls?.reasoning;
    const route=request.generation?'generate' as const:'chat' as const;
    const verifier=request.outputFormat?createOutputVerifier(request.outputFormat):undefined;
@@ -71,10 +72,11 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
    let inputFields:Record<string,unknown>;
    starting=true;try{
     const discovered=await inspect(signal);
+    if(request.images&&!discovered.nativeCapabilities.includes('vision'))throw Error('model does not advertise vision');
     if(request.requiredCapabilities.some(c=>!discovered.capabilityIds.includes(c)))throw Error('unsupported Ollama capability');
     if(requested!==undefined)requireOllamaThinking(discovered.reasoningControls,requested);
     options=optionsFor(request.controls,discovered.declaredContextTokens);
-    inputFields=request.generation?buildOllamaGenerate(request.prompt,request.generation,request.conversation,discovered.nativeCapabilities):{messages:buildOllamaMessages(request)};
+    inputFields=request.generation?{...buildOllamaGenerate(request.prompt,request.generation,request.conversation,discovered.nativeCapabilities),...(request.images?{images:request.images.map(image=>image.dataBase64)}:{})}:{messages:buildOllamaMessages(request)};
     if(disposed||signal.aborted||!lease)throw Error('start aborted');
    }finally{starting=false;}
    const abort=new AbortController();const source=http.ndjson(route,{model,...inputFields,stream:true,...(verifier?{format:verifier.nativeFormat}:{}),...(options?{options}:{}),...(requested!==undefined&&requested!==null?{think:requested}:{})},AbortSignal.any([signal,abort.signal]));
