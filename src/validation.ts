@@ -1,4 +1,5 @@
 import type { Invocation, UsagePolicy, Event, Approval, Artifact, Binding, UseContext, ReasoningValue, InferenceControls, ConversationContext } from './contracts.ts';
+import {isImageInputs} from './image-input.ts';
 import {isGenerationMode} from './generation-mode.ts';
 import {isOutputFormat} from './structured-output.ts';
 type Check = (v:unknown)=>boolean;
@@ -24,10 +25,11 @@ const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:g
 const messageText:Check=v=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v)<=262144&&!v.includes('\0');
 const historyItem=shape({role:one('user','assistant'),content:messageText});
 const conversation=shape({},{system:messageText,history:v=>Array.isArray(v)&&v.length<=128&&v.length%2===0&&Array.from(v).every((m,i)=>historyItem(m)&&m.role===(i%2===0?'user':'assistant'))});
-const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode});
+const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode,images:isImageInputs});
 const invocation:Check=v=>{
  if(!invocationShape(v))return false;
  const r=v as Invocation;
+ if(r.images&&r.generation&&r.generation.mode!=='completion')return false;
  if(r.generation&&(r.conversation?.history?.length||r.conversation?.system!==undefined&&r.generation.mode!=='completion'||r.prompt.includes('\0')))return false;
  return (r.generation?.mode==='infill'?Buffer.byteLength(r.generation.suffix):0)+Buffer.byteLength(r.prompt)+(r.conversation?.system?Buffer.byteLength(r.conversation.system):0)+(r.conversation?.history??[]).reduce((sum,m)=>sum+Buffer.byteLength(m.content),0)<=262144;
 };
