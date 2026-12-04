@@ -1,4 +1,5 @@
 import type { Invocation, UsagePolicy, Event, Approval, Artifact, Binding, UseContext, ReasoningValue, InferenceControls, ConversationContext } from './contracts.ts';
+import {isEmbeddingOptions,isEmbeddingBatch,embeddingInputs} from './embedding.ts';
 import {isImageInputs} from './image-input.ts';
 import {isGenerationMode} from './generation-mode.ts';
 import {isOutputFormat} from './structured-output.ts';
@@ -25,10 +26,11 @@ const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:g
 const messageText:Check=v=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v)<=262144&&!v.includes('\0');
 const historyItem=shape({role:one('user','assistant'),content:messageText});
 const conversation=shape({},{system:messageText,history:v=>Array.isArray(v)&&v.length<=128&&v.length%2===0&&Array.from(v).every((m,i)=>historyItem(m)&&m.role===(i%2===0?'user':'assistant'))});
-const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode,images:isImageInputs});
+const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode,images:isImageInputs,embedding:isEmbeddingOptions});
 const invocation:Check=v=>{
  if(!invocationShape(v))return false;
  const r=v as Invocation;
+ if(r.embedding){if(r.controls||r.conversation||r.outputFormat||r.generation||r.images||r.contextRefs.length)return false;try{embeddingInputs(r.prompt,r.embedding);}catch{return false;}}
  if(r.images&&r.generation&&r.generation.mode!=='completion')return false;
  if(r.generation&&(r.conversation?.history?.length||r.conversation?.system!==undefined&&r.generation.mode!=='completion'||r.prompt.includes('\0')))return false;
  return (r.generation?.mode==='infill'?Buffer.byteLength(r.generation.suffix):0)+Buffer.byteLength(r.prompt)+(r.conversation?.system?Buffer.byteLength(r.conversation.system):0)+(r.conversation?.history??[]).reduce((sum,m)=>sum+Buffer.byteLength(m.content),0)<=262144;
@@ -41,7 +43,8 @@ const variants:Record<string,Record<string,Check>>={authorizing:{},started:{},di
 const event:Check=v=>{
  if(!v||typeof v!=='object')return false;
  const o=v as Record<string,unknown>;const k=o.kind;
- return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,...(k==='completed'?{result:generationResult}:{})})(v);
+ if(k==='completed'&&Object.hasOwn(o,'result')&&Object.hasOwn(o,'embedding'))return false;
+ return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,...(k==='completed'?{result:generationResult,embedding:isEmbeddingBatch}:{})})(v);
 };
 /** JSON boundary validation, not authentication or semantic authorization. Returns a detached copy. */
 function parse<T>(v:unknown,check:Check,label:string):T{
