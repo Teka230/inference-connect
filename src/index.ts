@@ -17,3 +17,4 @@ export * from './ollama-messages.ts';
 export * from './structured-output.ts';
 export * from './generation-mode.ts';
 export * from './ollama-generate.ts';
+export * from './image-input.ts';
