@@ -62,6 +62,7 @@ export function createOllamaConnector(config:OllamaConfig):Connector & {dispose(
   }},
   invocation:{async start(input:Invocation,signal:AbortSignal){
    const request=parseInvocation(input);const b=request.binding;
+   if(request.embedding)throw Error('use the embedding connector for embeddings');
    if(disposed||quarantined||!lease||run||starting||signal.aborted||request.schemaVersion!=='invocation/v1'||b.schemaVersion!=='execution-binding/v1'||b.connectorId!==descriptor.id||b.activationId!==activationId||b.engineId!=='ollama'||b.modelId!==model||b.sessionRef!==null||b.accountRef!==null||request.use.authentication!=='none'||request.use.billing!=='local'||request.use.purpose!=='model-inference'||request.contextRefs.length!==0||typeof request.prompt!=='string'||!request.prompt.trim()||Buffer.byteLength(request.prompt)>262144||typeof request.id!=='string'||!request.id)throw Error('unsupported Ollama invocation');
    if(request.requiredCapabilities.includes('input.image')&&!request.images)throw Error('explicit image input required');
    const requested=request.controls?.reasoning;
