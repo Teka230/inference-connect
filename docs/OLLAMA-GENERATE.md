@@ -1,0 +1,13 @@
+# IC-3C3B: Explicit completion, raw generation and infill
+
+Optional invocation.generation selects completion, raw or infill. Omission preserves the existing /api/chat route. Each explicit mode uses POST /api/generate with streaming enabled. Completion supports an explicit system prompt; raw sets raw=true; infill sends the caller's exact prefix and suffix, and requires the native insert capability to be present in fresh /api/show metadata. Discovery exposes generationModes as connector-specific observations. No new Registry capability IDs are assigned until taxonomy convergence.
+
+History is not flattened into a prompt. Raw and infill intentionally reject a separate system prompt; all generate modes reject nonempty conversation history. The caller must explicitly prepare any raw template. Prefix/suffix/system text is bounded to 256 KiB combined. Empty or whitespace-only prefixes and empty suffixes are intentionally unsupported by the alpha contract. No prompt rewriting, retry or fallback to chat. Native generation frames are normalized into the existing chat frame validator; thinking, text, usage, finish reason and structured-output verification use the same event path. Deprecated native context token arrays are not exposed as sessions.
+
+The declared insert capability is not live qualification, and a model can reject or ignore a supported-looking parameter combination. No guarantee that the generated insertion compiles or that raw mode retains an expected model-specific format. The existing policy and output-verdict gates still apply. The adapter does not expose nonstreaming, custom templates, images, logprobs or model administration here.
+
+Qualification on Node 22.16.0: six new unit tests executed and passed. Five existing structured-output verifier tests also rerun: 11/11 combined. Strict source typecheck for generation-mode.ts, ollama-generate.ts and structured-output.ts passed with locally available Node declarations. The five source/test blobs in this tested subset match the published branch. Four new real-loopback fixture integration tests were added but not executed; no full source typecheck or full stacked suite rerun in this turn. Git direct DNS and archive retrieval were unavailable. No real model calls or GitHub Actions.
+
+References: https://docs.ollama.com/api/generate ; https://github.com/ollama/ollama/blob/main/docs/template.mdx ; https://github.com/ollama/ollama/blob/main/server/images.go
+
+Next qualification gate: recover the complete checkout, execute the previous structured output integration tests and the four new generate integration tests, and rerun the full suite before adding vision/embeddings.
