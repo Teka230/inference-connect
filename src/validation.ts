@@ -1,4 +1,5 @@
 import type { Invocation, UsagePolicy, Event, Approval, Artifact, Binding, UseContext, ReasoningValue, InferenceControls, ConversationContext } from './contracts.ts';
+import {isOutputFormat} from './structured-output.ts';
 type Check = (v:unknown)=>boolean;
 const str:Check=v=>typeof v==='string'&&v.length>0&&v.length<=1024;
 const txt:Check=v=>typeof v==='string'&&v.length<=262144;
@@ -18,11 +19,11 @@ export const isReasoningValue=(v:unknown):v is ReasoningValue=>v===null||typeof 
 const range=(min:number,max:number,whole=false):Check=>v=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max&&(!whole||Number.isSafeInteger(v));
 const controls=shape({},{reasoning:isReasoningValue,temperature:range(0,2),topK:range(0,1024,true),topP:range(0,1),minP:range(0,1),seed:range(0,2147483647,true),contextTokens:range(1,131072,true),maxOutputTokens:range(1,32768,true),repeatPenalty:range(0.01,4),repeatLastN:range(-1,131072,true),presencePenalty:range(-2,2),frequencyPenalty:range(-2,2),stopSequences:v=>Array.isArray(v)&&v.length<=16&&Array.from(v).every(s=>typeof s==='string'&&s.length>0&&Buffer.byteLength(s)<=1024&&!s.includes('\0'))});
 const generationUsage=shape({},{inputTokens:integer,cachedInputTokens:integer,outputTokens:integer,totalDurationNs:integer,loadDurationNs:integer,inputDurationNs:integer,outputDurationNs:integer});
-const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:generationUsage,reasoningTraceObserved:v=>typeof v==='boolean'});
+const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:generationUsage,reasoningTraceObserved:v=>typeof v==='boolean'},{outputValidation:one('valid','invalid_json','schema_mismatch','incomplete','too_large')});
 const messageText:Check=v=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v)<=262144&&!v.includes('\0');
 const historyItem=shape({role:one('user','assistant'),content:messageText});
 const conversation=shape({},{system:messageText,history:v=>Array.isArray(v)&&v.length<=128&&v.length%2===0&&Array.from(v).every((m,i)=>historyItem(m)&&m.role===(i%2===0?'user':'assistant'))});
-const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation});
+const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat});
 const invocation:Check=v=>{
  if(!invocationShape(v))return false;
  const r=v as Invocation;

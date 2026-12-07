@@ -14,3 +14,4 @@ export * from './ollama-thinking.ts';
 export * from './ollama-inventory.ts';
 export * from './ollama-options.ts';
 export * from './ollama-messages.ts';
+export * from './structured-output.ts';
