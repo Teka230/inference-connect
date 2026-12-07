@@ -18,3 +18,5 @@ export * from './structured-output.ts';
 export * from './generation-mode.ts';
 export * from './ollama-generate.ts';
 export * from './image-input.ts';
+export * from './embedding.ts';
+export * from './ollama-embedding.ts';

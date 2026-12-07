@@ -1,3 +1,4 @@
+import type {EmbeddingOptions,EmbeddingBatch,EmbeddingSummary} from './embedding.ts';
 import type {ImageInput} from './image-input.ts';
 import type {GenerationMode} from './generation-mode.ts';
 import type {OutputFormat,OutputValidation} from './structured-output.ts';
@@ -23,19 +24,20 @@ export interface GenerationResult { servedModel:Ref; finishReason:string|null; u
 export interface ReasoningControls { state:'known'|'unknown'|'invalid'; values?:readonly (boolean|string)[]; default?:boolean|string }
 /** Caller-owned text history; never an assertion of a native provider session. */
 export interface ConversationContext {system?:string;history?:readonly {role:'user'|'assistant';content:string}[]}
-export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext; controls?:InferenceControls; conversation?:ConversationContext; outputFormat?:OutputFormat; generation?:GenerationMode; images?:readonly ImageInput[] }
+export interface Invocation { schemaVersion:'invocation/v1'; id:Ref; binding:Binding; prompt:string; contextRefs:readonly Ref[]; requiredCapabilities:readonly string[]; use:UseContext; controls?:InferenceControls; conversation?:ConversationContext; outputFormat?:OutputFormat; generation?:GenerationMode; images?:readonly ImageInput[]; embedding?:EmbeddingOptions }
 export interface Conversation { schemaVersion:'conversation/v1'; bindingId:Ref; externalSessionId:Ref; revision:Ref|null; observedAt:string; completeness:'complete'|'partial'|'unknown'; messages:readonly {id:Ref;role:'user'|'assistant'|'tool'|'system';text:string}[] }
 export interface Artifact { schemaVersion:'artifact/v1'; id:Ref; executionId:Ref; nativeTurnRef:Ref|null; mediaType:string; bytes:number; sha256:string; origin:'native-event'|'download'|'workspace'|'response'; attribution:'verified'|'unverified'; contentRef:Ref }
 export interface Approval { schemaVersion:'approval/v1'; id:Ref; executionId:Ref; nativeRequestRef:Ref; description:string; expiresAt:string; options:readonly ('approve'|'reject')[] }
 export type State='created'|'authorizing'|'running'|'awaiting_approval'|'cancelling'|'disconnected'|'completed'|'failed'|'cancelled';
 export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:number; at:string; nativeRef?:Ref } & (
  {kind:'authorizing'|'started'|'disconnected'|'cancel_requested'|'failed'|'cancelled'}|
- {kind:'completed';result?:GenerationResult}|
+ {kind:'completed';result?:GenerationResult;embedding?:never}|
+ {kind:'completed';result?:never;embedding:EmbeddingBatch}|
  {kind:'approval_required';approval:Approval}|
  {kind:'approval_decided';approvalId:Ref;decision:'approve'|'reject'}|
  {kind:'reconciled';remoteState:'running'|'awaiting_approval'|'cancelling'|'completed'|'failed'|'cancelled'}|
  {kind:'text_delta'|'reasoning_delta';text:string}|{kind:'artifact';artifact:Artifact});
-export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult; requestedControls?:InferenceControls }
+export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult; requestedControls?:InferenceControls; embeddingResult?:EmbeddingSummary }
 export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null}> }
 export interface ActivationPort { activate(activation:Activation,signal:AbortSignal):Promise<{connectionRef:Ref}>; release(connectionRef:Ref):Promise<void> }
 export interface EventPort { events(executionId:Ref,afterSequence:number,signal:AbortSignal):AsyncIterable<Event> }
