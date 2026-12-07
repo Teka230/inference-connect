@@ -9,10 +9,10 @@ const model='fixture:latest';const signal=()=>new AbortController().signal;
 const a:Activation={schemaVersion:'activation/v1',id:'local',connectorId:'ollama',kind:'attach',transport:'http',protocol:'ollama-http',ownership:'borrowed',lifecycle:'one-shot'};
 const req:Invocation={schemaVersion:'invocation/v1',id:'r',binding:{schemaVersion:'execution-binding/v1',id:'b',consumerRef:'test',connectorId:'ollama',activationId:'local',engineId:'ollama',modelId:model,accountRef:null,profileRef:'local',workspaceRef:null,sessionRef:null,fingerprint:'fixture'},prompt:'hello; $(echo literal)',contextRefs:[],requiredCapabilities:['output.text'],use:{trigger:'user',execution:'interactive',authentication:'none',billing:'local',integration:'personal',distribution:'private',purpose:'model-inference'}};
 const chunk=(content:string,done:boolean,m=model)=>JSON.stringify({model:m,message:{role:'assistant',content},done})+'\n';
-async function fixture(chat:(res:ServerResponse,body:unknown)=>void,fn:(port:number,hits:()=>number)=>Promise<void>,opts:{missing?:boolean;remote?:boolean;embedding?:boolean;thinking?:unknown;thinkingFlag?:boolean}={}){
+async function fixture(chat:(res:ServerResponse,body:unknown)=>void,fn:(port:number,hits:()=>number)=>Promise<void>,opts:{missing?:boolean;remote?:boolean;embedding?:boolean;thinking?:unknown;thinkingFlag?:boolean;modelInfo?:unknown}={}){
  let hits=0;const server=createServer((r,s)=>{
   if(r.url==='/api/tags'){s.setHeader('content-type','application/json');s.end(JSON.stringify({models:opts.missing?[]:[{name:model,model,...(opts.remote?{remote_host:'cloud.example'}:{})}]}));return;}
-  if(r.url==='/api/show'){r.resume();s.setHeader('content-type','application/json');s.end(JSON.stringify({capabilities:opts.embedding?['embedding']:['completion',...(opts.thinkingFlag?['thinking']:[])],...(opts.thinking!==undefined?{thinking:opts.thinking}:{})}));return;}
+  if(r.url==='/api/show'){r.resume();s.setHeader('content-type','application/json');s.end(JSON.stringify({capabilities:opts.embedding?['embedding']:['completion',...(opts.thinkingFlag?['thinking']:[])],...(opts.thinking!==undefined?{thinking:opts.thinking}:{}),...(opts.modelInfo!==undefined?{model_info:opts.modelInfo}:{})}));return;}
   if(r.url==='/api/chat'){hits++;let b='';r.on('data',x=>b+=x);r.on('end',()=>{s.setHeader('content-type','application/x-ndjson');chat(s,JSON.parse(b));});return;}
   s.writeHead(404);s.end();
  });await new Promise<void>((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);});
@@ -104,4 +104,19 @@ test('explicit off with contradictory trace is rejected rather than silently acc
  await fixture(res=>res.end(JSON.stringify({model,message:{role:'assistant',content:'answer',thinking:'unexpected'},done:true})+'\n'),async(port,hits)=>{
   const c=connector(port);await c.ports.activation.activate(a,signal());await assert.rejects(c.ports.invocation.start({...req,controls:{reasoning:false}},signal()),/despite exact off/);assert.equal(hits(),1);await c.dispose();
  },{thinking:{values:[true,false],default:true},thinkingFlag:true});
+});
+
+test('sampling controls and exact reasoning coexist through manager; receipt preserves requested values',async()=>{
+ const {createExecutionManager}=await import('../src/execution-manager.ts');let body:unknown;
+ await fixture((res,b)=>{body=b;res.end(chunk('ok',true));},async(port,hits)=>{
+  const c=connector(port);const registry=createConnectorRegistry();registry.register(c);
+  const m=createExecutionManager(registry,async r=>({schemaVersion:'usage-policy/v1',id:'fixture-policy',bindingFingerprint:r.binding.fingerprint,context:r.use,decision:'allowed',source:'https://example.invalid/fixture',reviewedAt:'2020-01-01T00:00:00.000Z',expiresAt:'2099-01-01T00:00:00.000Z',conditions:[]}));
+  const controls={reasoning:'high',temperature:0,seed:42,contextTokens:4096,maxOutputTokens:128,stopSequences:['END']};
+  try{assert.equal((await m.start({...req,controls},a,signal())).state,'running');await m.pump('r',signal());assert.deepEqual(body,{model,messages:[{role:'user',content:req.prompt}],stream:true,think:'high',options:{temperature:0,seed:42,num_ctx:4096,num_predict:128,stop:['END']}});assert.deepEqual(m.status('r').requestedControls,controls);assert.equal(hits(),1);await m.release('r');}finally{await c.dispose();}
+ },{thinking:{values:['low','high'],default:'low'},modelInfo:{'general.architecture':'fixture','fixture.context_length':8192}});
+});
+test('unsupported resource override and malformed controls never reach chat',async()=>{
+ await fixture(res=>res.end(),async(port,hits)=>{const c=createOllamaConnector({activationId:'local',model,port,localOnlyConfirmed:true,limits:{maxContextTokens:4096,maxOutputTokens:512}});const lease=await c.ports.activation.activate(a,signal());
+  for(const controls of [{contextTokens:8192},{maxOutputTokens:513},{maxOutputTokens:-1},{temperature:NaN},{num_gpu:1}])await assert.rejects(c.ports.invocation.start({...req,controls},signal()));assert.equal(hits(),0);await c.ports.activation.release(lease.connectionRef);await c.dispose();
+ },{modelInfo:{'general.architecture':'fixture','fixture.context_length':8192}});
 });
