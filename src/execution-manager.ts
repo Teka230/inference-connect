@@ -1,10 +1,10 @@
-import type { Activation, Invocation, UsagePolicy, Event, Receipt } from './contracts.ts';
+import type { Activation, Invocation, UsagePolicy, Event, Receipt, GenerationResult } from './contracts.ts';
 import type { Connector } from './sdk.ts';
 import {initial,reduce} from './lifecycle.ts';
 import {policyGate} from './policy.ts';
 import {parseInvocation,parseUsagePolicy,parseEvent} from './validation.ts';
 type Registry={get(id:string):Connector|undefined};
-type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Set<string>;busy:boolean};
+type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Set<string>;generationResult?:GenerationResult;busy:boolean};
 const terminal=(s:string)=>['completed','failed','cancelled'].includes(s);
 /** In-memory coordinator for trusted connectors and host-supplied policy resolution.
  * Adapter events own sequence numbers after the manager's authorizing/started events.
@@ -13,12 +13,12 @@ const terminal=(s:string)=>['completed','failed','cancelled'].includes(s);
 export function createExecutionManager(registry:Registry,resolvePolicy:(request:Invocation)=>Promise<UsagePolicy|null>) {
  const runs=new Map<string,Run>();
  function get(id:string){const r=runs.get(id);if(!r)throw Error('unknown execution');return r;}
- function apply(r:Run,e:Event){r.state=reduce(r.state,e);if(e.kind==='artifact')r.artifacts.add(e.artifact.id);}
+ function apply(r:Run,e:Event){r.state=reduce(r.state,e);if(e.kind==='artifact')r.artifacts.add(e.artifact.id);if(e.kind==='completed'&&e.result)r.generationResult=structuredClone(e.result);}
  function local(r:Run,kind:'authorizing'|'started'|'failed'|'disconnected'){
   const event:Event={schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind};
   apply(r,event);return event;
  }
- function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts]};}
+ function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts],...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{})};}
  async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
  /** Validated pull-based events, with no automatic content retention. One consumer per run. */
  async function* stream(id:string,signal:AbortSignal):AsyncGenerator<Event>{

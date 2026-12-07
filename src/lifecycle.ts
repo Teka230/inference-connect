@@ -16,7 +16,7 @@ export function reduce(current:ExecutionState,event:Event):ExecutionState {
  case 'disconnected':requireState('authorizing','running','awaiting_approval','cancelling');next.beforeDisconnect=current.state;next.state='disconnected';break;
  case 'reconciled':requireState('disconnected');if(!['running','awaiting_approval','cancelling','completed','failed','cancelled'].includes(event.remoteState))throw Error('invalid remote state');if(event.remoteState==='awaiting_approval'&&(!current.approval||Date.parse(event.at)>=Date.parse(current.approval.expiresAt)))throw Error('approval snapshot required');next.state=event.remoteState;next.beforeDisconnect=null;if(next.state!=='awaiting_approval')next.approval=null;break;
  case 'completed':case 'failed':case 'cancelled':requireState('authorizing','running','awaiting_approval','cancelling');if(event.kind==='completed'&&current.state==='authorizing')throw Error('not started');next.state=event.kind;next.approval=null;break;
- case 'text_delta':requireState('running','cancelling');break;
+ case 'reasoning_delta':case 'text_delta':requireState('running','cancelling');break;
  case 'artifact':requireState('running','cancelling');if(event.artifact.executionId!==current.executionId||!Number.isSafeInteger(event.artifact.bytes)||event.artifact.bytes<0||!/^[a-f0-9]{64}$/.test(event.artifact.sha256))throw Error('invalid artifact');break;
  default:throw Error('unknown event');
  }return next;
