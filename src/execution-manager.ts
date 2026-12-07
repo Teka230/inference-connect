@@ -15,10 +15,30 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
  function get(id:string){const r=runs.get(id);if(!r)throw Error('unknown execution');return r;}
  function apply(r:Run,e:Event){r.state=reduce(r.state,e);if(e.kind==='artifact')r.artifacts.add(e.artifact.id);}
  function local(r:Run,kind:'authorizing'|'started'|'failed'|'disconnected'){
-  apply(r,{schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind});
+  const event:Event={schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind};
+  apply(r,event);return event;
  }
  function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts]};}
  async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
+ /** Validated pull-based events, with no automatic content retention. One consumer per run. */
+ async function* stream(id:string,signal:AbortSignal):AsyncGenerator<Event>{
+  const r=get(id);
+  if(r.busy)throw Error('execution busy');
+  if(!['running','awaiting_approval','cancelling'].includes(r.state.state))throw Error('not streamable');
+  r.busy=true;
+  try{
+   try{
+    for await(const raw of r.connector.ports.events.events(id,r.state.seq,signal)){
+     const e=parseEvent(raw);apply(r,e);yield e;
+     if(terminal(r.state.state)||r.state.state==='disconnected'||r.state.state==='awaiting_approval')break;
+    }
+   }catch{if(!terminal(r.state.state)&&r.state.state!=='disconnected')yield local(r,'disconnected');}
+   if(['running','cancelling'].includes(r.state.state))yield local(r,'disconnected');
+  }finally{
+   // An early iterator return abandons consumption, not the remote execution.
+   try{if(['running','cancelling'].includes(r.state.state))local(r,'disconnected');}finally{r.busy=false;}
+  }
+ }
  return {
   async start(input:unknown,activation:Activation,signal:AbortSignal):Promise<Receipt>{
    const request=parseInvocation(input);const a=structuredClone(activation);
@@ -48,18 +68,10 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
    return receipt(r);
   },
   status(id:string){return receipt(get(id));},
+  stream,
   async pump(id:string,signal:AbortSignal):Promise<Receipt>{
-   const r=get(id);return exclusive(r,async()=>{
-    if(!['running','awaiting_approval','cancelling'].includes(r.state.state))throw Error('not streamable');
-    try{
-     for await(const raw of r.connector.ports.events.events(id,r.state.seq,signal)){
-      const e=parseEvent(raw);apply(r,e);
-      if(terminal(r.state.state)||r.state.state==='disconnected'||r.state.state==='awaiting_approval')break;
-     }
-     if(['running','cancelling'].includes(r.state.state))local(r,'disconnected');
-    }catch{if(!terminal(r.state.state)&&r.state.state!=='disconnected')local(r,'disconnected');}
-    return receipt(r);
-   });
+   for await(const _event of stream(id,signal)) { /* compatibility: caller explicitly discards events */ }
+   return receipt(get(id));
   },
   async decide(id:string,approvalId:string,decision:'approve'|'reject',signal:AbortSignal){
    const r=get(id);return exclusive(r,async()=>{

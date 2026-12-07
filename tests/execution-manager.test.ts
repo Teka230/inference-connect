@@ -30,3 +30,10 @@ test('ambiguous start is disconnected, never automatically retried',async()=>{
  assert.equal((await m.start(request,activation,signal())).state,'disconnected');
  await assert.rejects(m.start(request,activation,signal()));await assert.rejects(m.release('r'));assert.equal(f.counts().starts,1);
 });
+
+test('stream reports disconnection on invalid sequence rather than completing',async()=>{
+ const f=fixture();f.c.ports.events.events=async function*(id,after){yield {schemaVersion:'execution-event/v1',executionId:id,seq:after+2,at:new Date().toISOString(),kind:'completed'};};
+ const m=createExecutionManager({get:()=>f.c},async()=>policy);await m.start(request,activation,signal());const seen:Event[]=[];
+ for await(const e of m.stream('r',signal()))seen.push(e);
+ assert.deepEqual(seen.map(e=>[e.seq,e.kind]),[[3,'disconnected']]);assert.equal(m.status('r').state,'disconnected');
+});
