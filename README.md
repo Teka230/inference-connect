@@ -12,6 +12,8 @@ The read-only conversation mirror and verified artifact collection are described
 
 The consumer migration gate is described in [consumer migration](docs/CONSUMER-MIGRATION.md).
 
+Loopback Ollama discovery can be qualified without loading a model. See [live discovery](docs/OLLAMA-LIVE-DISCOVERY.md). `npm test` does not contact the daemon.
+
 ## Run
 
 Node >=22.16.0: `npm test`. With TypeScript installed separately, `npm run typecheck` checks the source in strict mode. Package publication is disabled (`private: true`).
