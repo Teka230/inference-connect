@@ -20,3 +20,5 @@ export * from './ollama-generate.ts';
 export * from './image-input.ts';
 export * from './embedding.ts';
 export * from './ollama-embedding.ts';
+export * from './tools.ts';
+export * from './ollama-tools.ts';

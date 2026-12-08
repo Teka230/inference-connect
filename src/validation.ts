@@ -3,6 +3,7 @@ import {isEmbeddingOptions,isEmbeddingBatch,embeddingInputs} from './embedding.t
 import {isImageInputs} from './image-input.ts';
 import {isGenerationMode} from './generation-mode.ts';
 import {isOutputFormat} from './structured-output.ts';
+import {isToolCallList,isToolCatalog,isToolTranscript,toolTranscriptMatches} from './tools.ts';
 type Check = (v:unknown)=>boolean;
 const str:Check=v=>typeof v==='string'&&v.length>0&&v.length<=1024;
 const txt:Check=v=>typeof v==='string'&&v.length<=262144;
@@ -26,20 +27,24 @@ const generationResult=shape({servedModel:str,finishReason:nullable(str),usage:g
 const messageText:Check=v=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v)<=262144&&!v.includes('\0');
 const historyItem=shape({role:one('user','assistant'),content:messageText});
 const conversation=shape({},{system:messageText,history:v=>Array.isArray(v)&&v.length<=128&&v.length%2===0&&Array.from(v).every((m,i)=>historyItem(m)&&m.role===(i%2===0?'user':'assistant'))});
-const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode,images:isImageInputs,embedding:isEmbeddingOptions});
+const invocationShape=shape({schemaVersion:one('invocation/v1'),id:str,binding,prompt:v=>txt(v)&&typeof v==='string'&&v.trim().length>0,contextRefs:arr(str),requiredCapabilities:arr(str),use},{controls,conversation,outputFormat:isOutputFormat,generation:isGenerationMode,images:isImageInputs,embedding:isEmbeddingOptions,tools:isToolCatalog,toolFollowUp:isToolTranscript});
 const invocation:Check=v=>{
  if(!invocationShape(v))return false;
  const r=v as Invocation;
- if(r.embedding){if(r.controls||r.conversation||r.outputFormat||r.generation||r.images||r.contextRefs.length)return false;try{embeddingInputs(r.prompt,r.embedding);}catch{return false;}}
+ if(r.embedding){if(r.controls||r.conversation||r.outputFormat||r.generation||r.images||r.contextRefs.length||r.tools||r.toolFollowUp)return false;try{embeddingInputs(r.prompt,r.embedding);}catch{return false;}}
  if(r.images&&r.generation&&r.generation.mode!=='completion')return false;
  if(r.generation&&(r.conversation?.history?.length||r.conversation?.system!==undefined&&r.generation.mode!=='completion'||r.prompt.includes('\0')))return false;
- return (r.generation?.mode==='infill'?Buffer.byteLength(r.generation.suffix):0)+Buffer.byteLength(r.prompt)+(r.conversation?.system?Buffer.byteLength(r.conversation.system):0)+(r.conversation?.history??[]).reduce((sum,m)=>sum+Buffer.byteLength(m.content),0)<=262144;
+ if(r.requiredCapabilities.includes('tool.function_call')!==(r.tools!==undefined))return false;
+ if(r.toolFollowUp&&(!r.tools||!toolTranscriptMatches(r.tools,r.toolFollowUp)))return false;
+ if(r.tools&&(r.outputFormat||r.generation||r.images))return false;
+ const toolBytes=(r.tools?Buffer.byteLength(JSON.stringify(r.tools)):0)+(r.toolFollowUp?Buffer.byteLength(JSON.stringify(r.toolFollowUp)):0);
+ return (r.generation?.mode==='infill'?Buffer.byteLength(r.generation.suffix):0)+Buffer.byteLength(r.prompt)+(r.conversation?.system?Buffer.byteLength(r.conversation.system):0)+(r.conversation?.history??[]).reduce((sum,m)=>sum+Buffer.byteLength(m.content),0)+toolBytes<=262144;
 };
 const policy=shape({schemaVersion:one('usage-policy/v1'),id:str,bindingFingerprint:str,context:use,decision:one('allowed','conditional','denied','unverified'),source:v=>typeof v==='string'&&v.length<=2048&&/^https:\/\/[^\s]+$/.test(v),reviewedAt:date,expiresAt:date,conditions:arr(str)});
 const approval=shape({schemaVersion:one('approval/v1'),id:str,executionId:str,nativeRequestRef:str,description:txt,expiresAt:date,options:v=>arr(one('approve','reject'),2)(v)&&Array.isArray(v)&&v.length>0&&new Set(v).size===v.length});
 const artifact=shape({schemaVersion:one('artifact/v1'),id:str,executionId:str,nativeTurnRef:nullable(str),mediaType:str,bytes:integer,sha256:v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),origin:one('native-event','download','workspace','response'),attribution:one('verified','unverified'),contentRef:str});
 const base={schemaVersion:one('execution-event/v1'),executionId:str,seq:(v:unknown)=>integer(v)&&v!==0,at:date};
-const variants:Record<string,Record<string,Check>>={authorizing:{},started:{},disconnected:{},cancel_requested:{},completed:{},failed:{},cancelled:{},approval_required:{approval},approval_decided:{approvalId:str,decision:one('approve','reject')},reconciled:{remoteState:one('running','awaiting_approval','cancelling','completed','failed','cancelled')},text_delta:{text:txt},reasoning_delta:{text:txt},artifact:{artifact}};
+const variants:Record<string,Record<string,Check>>={authorizing:{},started:{},disconnected:{},cancel_requested:{},completed:{},failed:{},cancelled:{},approval_required:{approval},approval_decided:{approvalId:str,decision:one('approve','reject')},reconciled:{remoteState:one('running','awaiting_approval','cancelling','completed','failed','cancelled')},text_delta:{text:txt},reasoning_delta:{text:txt},tool_calls:{calls:isToolCallList},artifact:{artifact}};
 const event:Check=v=>{
  if(!v||typeof v!=='object')return false;
  const o=v as Record<string,unknown>;const k=o.kind;

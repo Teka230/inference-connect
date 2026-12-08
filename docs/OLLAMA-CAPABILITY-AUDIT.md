@@ -23,7 +23,7 @@ Reviewed 2026-12-03. Scope: official native API, compatibility APIs, CLI, model 
 | Runtime controls | options | model.sampling, model.context_limit, model.output_limit; typed limits | missing |
 | Structured output | format=json or schema | output.json, output.json_schema; independent validation | missing |
 | Vision | messages[].images / generate.images | input.image, authorized bounded media bytes | missing |
-| Tool calls | tools, message.tool_calls and tool results | tool.function_call; host-authorized execution and replay | rejected |
+| Tool calls | tools, message.tool_calls and tool results | tool.function_call; host-authorized execution and replay | fixture proposal and replay; no auto-execution, no live qualification |
 | Embeddings | /api/embed | output.embedding; scalar/batched input, dimensions, truncation | missing |
 | Usage and performance | final response metadata | observability.usage, latency, served_model; cache counts and finish reason | discarded |
 | Token probabilities | logprobs, top_logprobs | optional typed output metadata; API/model-specific | missing |
@@ -50,7 +50,7 @@ Expose model-defined controls in Registry with passive evidence and exact model/
 - IC-3B: shared typed request controls and event delivery, thinking stream and usage/finish metadata. Test boolean, named, always-on, explicitly unsupported, absent and malformed controls; invalid levels cause zero chat calls; mixed chunks; local disconnect; exact model mismatch; manager returns events without silent loss.
 - IC-3C: typed history (caller-owned, no invented native session), system instructions, generate/infill, sampling, truncation and structured outputs with output validation. Test unsupported options and invalid/incomplete schema results.
 - IC-3D: vision and embedding ports. Test bounded attachments, MIME/base64, multi-image requests, finite vectors and shape/dimension mismatch; reject unsupported model/route combos.
-- IC-3E: tool proposal/result replay; no auto-execution, explicit allowlists/approvals, parallel calls and bounded follow-up turns. Test tool-call plus thinking and malformed arguments.
+- IC-3E: tool proposal/result replay; no auto-execution, explicit allowlists/approvals, parallel calls and bounded follow-up turns. Test tool-call plus thinking and malformed arguments. Implemented against fixtures; live Ollama qualification stays in IC-3G.
 - IC-3F: model lifecycle, safe local activation and optional cloud offers under distinct policy, then compatibility/audio/decision extensions based on versioned evidence. No implicit downloads, deletion, cloud fallback or shared daemon shutdown.
 - IC-3G: live qualification matrix with exact runtime/model digest, hardware, context configuration, positive and negative probes, combination tests (thinking+tools/vision/schema), latency, throughput, memory and privacy checks. Fixtures are not live model qualification.
 
