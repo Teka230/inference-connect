@@ -49,7 +49,8 @@ const event:Check=v=>{
  if(!v||typeof v!=='object')return false;
  const o=v as Record<string,unknown>;const k=o.kind;
  if(k==='completed'&&Object.hasOwn(o,'result')&&Object.hasOwn(o,'embedding'))return false;
- return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,...(k==='completed'?{result:generationResult,embedding:isEmbeddingBatch}:{})})(v);
+ if(k==='reconciled'&&(o.remoteState==='awaiting_approval')!==Object.hasOwn(o,'approval'))return false;
+ return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,...(k==='completed'?{result:generationResult,embedding:isEmbeddingBatch}:{}),...(k==='reconciled'?{approval}:{})})(v);
 };
 /** JSON boundary validation, not authentication or semantic authorization. Returns a detached copy. */
 function parse<T>(v:unknown,check:Check,label:string):T{

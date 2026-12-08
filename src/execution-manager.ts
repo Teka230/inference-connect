@@ -27,7 +27,7 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
   const event:Event={schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind};
   apply(r,event);return event;
  }
- function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{})};}
+ function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{}),...(r.state.approval?{approval:structuredClone(r.state.approval)}:{})};}
  async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
  /** Validated pull-based events, with no automatic content retention. One consumer per run. */
  async function* stream(id:string,signal:AbortSignal):AsyncGenerator<Event>{
@@ -101,8 +101,8 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
   async reconcile(id:string,signal:AbortSignal){
    const r=get(id);return exclusive(r,async()=>{
     if(r.state.state!=='disconnected'||!r.connector.ports.control||signal.aborted)throw Error('not reconcilable');
-    const e=parseEvent(await r.connector.ports.control.reconcile(id,signal));
-    if(e.kind!=='reconciled')throw Error('expected reconciliation');
+    const after=r.state.seq;const e=parseEvent(await r.connector.ports.control.reconcile(id,after,signal));
+    if(e.kind!=='reconciled'||e.seq!==after+1)throw Error('expected reconciliation');
     apply(r,e);return receipt(r);
    });
   },

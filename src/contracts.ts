@@ -36,15 +36,16 @@ export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:n
  {kind:'completed';result?:never;embedding:EmbeddingBatch}|
  {kind:'approval_required';approval:Approval}|
  {kind:'approval_decided';approvalId:Ref;decision:'approve'|'reject'}|
- {kind:'reconciled';remoteState:'running'|'awaiting_approval'|'cancelling'|'completed'|'failed'|'cancelled'}|
+ {kind:'reconciled';remoteState:'awaiting_approval';approval:Approval}|
+ {kind:'reconciled';remoteState:'running'|'cancelling'|'completed'|'failed'|'cancelled'}|
  {kind:'text_delta'|'reasoning_delta';text:string}|{kind:'tool_calls';calls:readonly ToolCall[]}|{kind:'artifact';artifact:Artifact});
-export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; generationResult?:GenerationResult; requestedControls?:InferenceControls; embeddingResult?:EmbeddingSummary }
+export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; approval?:Approval; generationResult?:GenerationResult; requestedControls?:InferenceControls; embeddingResult?:EmbeddingSummary }
 export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null}> }
 export interface ActivationPort { activate(activation:Activation,signal:AbortSignal):Promise<{connectionRef:Ref}>; release(connectionRef:Ref):Promise<void> }
 export interface EventPort { events(executionId:Ref,afterSequence:number,signal:AbortSignal):AsyncIterable<Event> }
 export interface SessionPort { read(binding:Binding,signal:AbortSignal):Promise<Conversation>; resume(binding:Binding,signal:AbortSignal):Promise<{nativeSessionRef:Ref}> }
 export interface ApprovalPort { decide(executionId:Ref,approvalId:Ref,decision:'approve'|'reject',signal:AbortSignal):Promise<void> }
-export interface ControlPort { interrupt(executionId:Ref,signal:AbortSignal):Promise<void>; reconcile(executionId:Ref,signal:AbortSignal):Promise<Event> }
+export interface ControlPort { interrupt(executionId:Ref,signal:AbortSignal):Promise<void>; reconcile(executionId:Ref,afterSequence:number,signal:AbortSignal):Promise<Event> }
 export interface ArtifactPort { list(executionId:Ref,signal:AbortSignal):Promise<readonly Artifact[]>; fetch(ref:Ref,signal:AbortSignal):Promise<Uint8Array> }
 export interface DiscoveryPort { inspect(signal:AbortSignal):Promise<{descriptor:ConnectorDescriptor;capabilityIds:readonly string[]; reasoningControls?:ReasoningControls; generationModes?:readonly GenerationMode['mode'][]}> }
 export interface UsagePort { inspectUsage(binding:Binding,signal:AbortSignal):Promise<{observedAt:string;remainingRequests:number|null}> }

@@ -14,7 +14,19 @@ export function reduce(current:ExecutionState,event:Event):ExecutionState {
  case 'approval_decided':requireState('awaiting_approval');if(!current.approval||event.approvalId!==current.approval.id||!current.approval.options.includes(event.decision)||Date.parse(event.at)>=Date.parse(current.approval.expiresAt))throw Error('invalid decision');next.approval=null;next.state='running';break;
  case 'cancel_requested':requireState('running','awaiting_approval');next.state='cancelling';next.approval=null;break;
  case 'disconnected':requireState('authorizing','running','awaiting_approval','cancelling');next.beforeDisconnect=current.state;next.state='disconnected';break;
- case 'reconciled':requireState('disconnected');if(!['running','awaiting_approval','cancelling','completed','failed','cancelled'].includes(event.remoteState))throw Error('invalid remote state');if(event.remoteState==='awaiting_approval'&&(!current.approval||Date.parse(event.at)>=Date.parse(current.approval.expiresAt)))throw Error('approval snapshot required');next.state=event.remoteState;next.beforeDisconnect=null;if(next.state!=='awaiting_approval')next.approval=null;break;
+ case 'reconciled':{
+  requireState('disconnected');
+  if(!['running','awaiting_approval','cancelling','completed','failed','cancelled'].includes(event.remoteState))throw Error('invalid remote state');
+  if(event.remoteState==='awaiting_approval'){
+   const snap=event.approval;
+   if(!snap||snap.executionId!==current.executionId||!snap.id||Date.parse(snap.expiresAt)<=Date.parse(event.at)||!Number.isFinite(Date.parse(snap.expiresAt)))throw Error('approval snapshot required');
+   next.approval=structuredClone(snap);
+  }else{
+   if('approval' in event)throw Error('unexpected approval snapshot');
+   next.approval=null;
+  }
+  next.state=event.remoteState;next.beforeDisconnect=null;break;
+ }
  case 'completed':case 'failed':case 'cancelled':requireState('authorizing','running','awaiting_approval','cancelling');if(event.kind==='completed'&&current.state==='authorizing')throw Error('not started');next.state=event.kind;next.approval=null;break;
  case 'reasoning_delta':case 'text_delta':requireState('running','cancelling');break;
  case 'tool_calls':requireState('running','cancelling');if(event.calls.length===0)throw Error('invalid tool calls');break;

@@ -4,6 +4,8 @@ Provider-neutral execution and conversation connector contracts. IC-0 alpha: ori
 
 The fixture-backed ACP adapter is described in [ACP](docs/ACP.md).
 
+Approval recovery after a disconnect is described in [approval reconciliation](docs/APPROVAL-RECONCILE.md).
+
 ## Run
 
 Node >=22.16.0: `npm test`. With TypeScript installed separately, `npm run typecheck` checks the source in strict mode. Package publication is disabled (`private: true`).
