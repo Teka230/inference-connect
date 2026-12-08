@@ -25,3 +25,5 @@ export * from './embedding.ts';
 export * from './ollama-embedding.ts';
 export * from './tools.ts';
 export * from './ollama-tools.ts';
+export * from './mirror.ts';
+export * from './artifacts.ts';

@@ -1,11 +1,13 @@
-import type { Activation, Invocation, UsagePolicy, Event, Receipt, GenerationResult } from './contracts.ts';
+import type { Activation, Artifact, Invocation, UsagePolicy, Event, Receipt, GenerationResult } from './contracts.ts';
 import type {EmbeddingSummary} from './embedding.ts';
 import type { Connector } from './sdk.ts';
+import {verifyArtifactBytes} from './artifacts.ts';
 import {initial,reduce} from './lifecycle.ts';
 import {policyGate} from './policy.ts';
-import {parseInvocation,parseUsagePolicy,parseEvent} from './validation.ts';
+import {parseArtifact,parseInvocation,parseUsagePolicy,parseEvent} from './validation.ts';
 type Registry={get(id:string):Connector|undefined};
-type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Set<string>;generationResult?:GenerationResult;embeddingResult?:EmbeddingSummary;busy:boolean};
+type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Map<string,Artifact>;generationResult?:GenerationResult;embeddingResult?:EmbeddingSummary;busy:boolean};
+const sameArtifact=(a:Artifact,b:Artifact)=>a.schemaVersion===b.schemaVersion&&a.id===b.id&&a.executionId===b.executionId&&a.nativeTurnRef===b.nativeTurnRef&&a.mediaType===b.mediaType&&a.bytes===b.bytes&&a.sha256===b.sha256&&a.origin===b.origin&&a.attribution===b.attribution&&a.contentRef===b.contentRef;
 const terminal=(s:string)=>['completed','failed','cancelled'].includes(s);
 /** In-memory coordinator for trusted connectors and host-supplied policy resolution.
  * Adapter events own sequence numbers after the manager's authorizing/started events.
@@ -21,13 +23,15 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
    if(Boolean(wanted)!==Boolean(e.embedding))throw Error('embedding result mismatch');
    if(wanted&&e.embedding&&(e.embedding.servedModel!==r.request.binding.modelId||e.embedding.vectors.length!==1+(wanted.additionalInputs?.length??0)||wanted.dimensions!==undefined&&e.embedding.dimensions!==wanted.dimensions))throw Error('embedding result mismatch');
   }
+  if(e.kind==='artifact'&&r.artifacts.has(e.artifact.id))throw Error('duplicate artifact');
+  if(e.kind==='artifact'&&r.artifacts.size>=32)throw Error('artifact limit');
   r.state=reduce(r.state,e);
-  if(e.kind==='completed'&&e.embedding)r.embeddingResult={servedModel:e.embedding.servedModel,dimensions:e.embedding.dimensions,inputCount:e.embedding.vectors.length,usage:structuredClone(e.embedding.usage),truncateRequested:r.request.embedding?.truncate??false};if(e.kind==='artifact')r.artifacts.add(e.artifact.id);if(e.kind==='completed'&&e.result)r.generationResult=structuredClone(e.result);}
+  if(e.kind==='completed'&&e.embedding)r.embeddingResult={servedModel:e.embedding.servedModel,dimensions:e.embedding.dimensions,inputCount:e.embedding.vectors.length,usage:structuredClone(e.embedding.usage),truncateRequested:r.request.embedding?.truncate??false};if(e.kind==='artifact')r.artifacts.set(e.artifact.id,structuredClone(e.artifact));if(e.kind==='completed'&&e.result)r.generationResult=structuredClone(e.result);}
  function local(r:Run,kind:'authorizing'|'started'|'failed'|'disconnected'){
   const event:Event={schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind};
   apply(r,event);return event;
  }
- function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{}),...(r.state.approval?{approval:structuredClone(r.state.approval)}:{})};}
+ function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts.keys()],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{}),...(r.state.approval?{approval:structuredClone(r.state.approval)}:{})};}
  async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
  /** Validated pull-based events, with no automatic content retention. One consumer per run. */
  async function* stream(id:string,signal:AbortSignal):AsyncGenerator<Event>{
@@ -60,7 +64,7 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
    const policy=parseUsagePolicy(raw);
    if(!policyGate(request.binding,request.use,policy).allowed)throw Error('policy denied');
    if(signal.aborted||runs.has(request.id))throw Error('aborted or duplicate execution');
-   const r:Run={request,policy,connector,state:initial(request.id),connection:null,turn:null,artifacts:new Set(),busy:true};
+   const r:Run={request,policy,connector,state:initial(request.id),connection:null,turn:null,artifacts:new Map(),busy:true};
    runs.set(request.id,r);local(r,'authorizing');
    let attempted=false;
    try{
@@ -104,6 +108,28 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
     const after=r.state.seq;const e=parseEvent(await r.connector.ports.control.reconcile(id,after,signal));
     if(e.kind!=='reconciled'||e.seq!==after+1)throw Error('expected reconciliation');
     apply(r,e);return receipt(r);
+   });
+  },
+  async listArtifacts(id:string,signal:AbortSignal){
+   const r=get(id);return exclusive(r,async()=>{
+    if(!r.connector.ports.artifact||signal.aborted)throw Error('artifact port unavailable');
+    const listed=await r.connector.ports.artifact.list(id,signal);
+    if(!Array.isArray(listed))throw Error('artifact list mismatch');
+    const parsed=listed.map(item=>parseArtifact(item));
+    const ids=[...r.artifacts.keys()];
+    if(parsed.length!==ids.length||parsed.some((item,index)=>!sameArtifact(item,r.artifacts.get(ids[index]!)!)))throw Error('artifact list mismatch');
+    return parsed.map(item=>structuredClone(item));
+   });
+  },
+  async fetchArtifact(id:string,ref:string,signal:AbortSignal){
+   const r=get(id);return exclusive(r,async()=>{
+    const meta=r.artifacts.get(ref);
+    if(!meta)throw Error('unknown artifact');
+    if(!r.connector.ports.artifact||signal.aborted)throw Error('artifact port unavailable');
+    const raw=await r.connector.ports.artifact.fetch(ref,signal);
+    if(!(raw instanceof Uint8Array))throw Error('artifact bytes mismatch');
+    const artifact=verifyArtifactBytes(meta,raw);
+    return {artifact,bytes:new Uint8Array(raw)};
    });
   },
   async release(id:string){

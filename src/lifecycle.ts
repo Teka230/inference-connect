@@ -30,7 +30,7 @@ export function reduce(current:ExecutionState,event:Event):ExecutionState {
  case 'completed':case 'failed':case 'cancelled':requireState('authorizing','running','awaiting_approval','cancelling');if(event.kind==='completed'&&current.state==='authorizing')throw Error('not started');next.state=event.kind;next.approval=null;break;
  case 'reasoning_delta':case 'text_delta':requireState('running','cancelling');break;
  case 'tool_calls':requireState('running','cancelling');if(event.calls.length===0)throw Error('invalid tool calls');break;
- case 'artifact':requireState('running','cancelling');if(event.artifact.executionId!==current.executionId||!Number.isSafeInteger(event.artifact.bytes)||event.artifact.bytes<0||!/^[a-f0-9]{64}$/.test(event.artifact.sha256))throw Error('invalid artifact');break;
+ case 'artifact':requireState('running','cancelling');if(event.artifact.executionId!==current.executionId||event.artifact.attribution!=='unverified'||!Number.isSafeInteger(event.artifact.bytes)||event.artifact.bytes<0||event.artifact.bytes>1048576||!/^[a-f0-9]{64}$/.test(event.artifact.sha256))throw Error('invalid artifact');break;
  default:throw Error('unknown event');
  }return next;
 }
