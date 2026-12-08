@@ -1,6 +1,8 @@
 # Inference Connect
 
-Provider-neutral execution and conversation connector contracts. IC-0 alpha: original, dependency-free TypeScript contracts and pure lifecycle/policy functions. No engines are invoked. No Codpets code is copied. Registry integration is planned, not implemented.
+Provider-neutral execution and conversation connector contracts. IC-0 alpha: original, dependency-free TypeScript contracts and pure lifecycle/policy functions. No engines are invoked. No Codpets code is copied.
+
+The fixture Registry bridge is described in [registry bridge](docs/REGISTRY-BRIDGE.md).
 
 The fixture-backed ACP adapter is described in [ACP](docs/ACP.md).
 
