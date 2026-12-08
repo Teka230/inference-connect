@@ -28,3 +28,4 @@ export * from './ollama-tools.ts';
 export * from './mirror.ts';
 export * from './artifacts.ts';
 export * from './registry-bridge.ts';
+export * from './consumer-migration.ts';

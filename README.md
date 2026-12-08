@@ -10,6 +10,8 @@ Approval recovery after a disconnect is described in [approval reconciliation](d
 
 The read-only conversation mirror and verified artifact collection are described in [mirror and artifacts](docs/MIRROR-ARTIFACTS.md).
 
+The consumer migration gate is described in [consumer migration](docs/CONSUMER-MIGRATION.md).
+
 ## Run
 
 Node >=22.16.0: `npm test`. With TypeScript installed separately, `npm run typecheck` checks the source in strict mode. Package publication is disabled (`private: true`).
