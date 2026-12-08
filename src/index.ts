@@ -8,6 +8,7 @@ export * from './process-activator.ts';
 export * from './cli-activator.ts';
 export * from './jsonl.ts';
 export * from './jsonrpc.ts';
+export * from './codex-app-server.ts';
 export * from './http-transport.ts';
 export * from './ollama.ts';
 export * from './ollama-thinking.ts';
