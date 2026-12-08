@@ -120,10 +120,11 @@ test('session, workspace, tools, images and controls never open a thread',{timeo
    {...req,binding:{...req.binding,engineId:'ollama'}},
    {...req,use:{...req.use,purpose:'model-inference'}},
    {...req,use:{...req.use,authentication:'none'}},
-   {...req,contextRefs:['file']},{...req,requiredCapabilities:['tool.function_call']},{...req,requiredCapabilities:['input.image']},
+   {...req,contextRefs:['file']},{...req,requiredCapabilities:['tool.function_call'],tools:[{name:'echo',description:'Echo.',parameters:{type:'object',properties:{}}}]},{...req,requiredCapabilities:['input.image']},
    {...req,controls:{temperature:0}},{...req,conversation:{system:'stay'}},{...req,outputFormat:{kind:'json'}},{...req,generation:{mode:'raw'}},{...req,embedding:{}},
    {...req,prompt:'has\0nul'},{...req,prompt:'x'.repeat(32769)}
   ];
+  await assert.rejects(fx.client.ports.invocation.start({...req,requiredCapabilities:['tool.function_call']},stop),/invalid invocation/);
   for(const attempt of bad)await assert.rejects(fx.client.ports.invocation.start(attempt,stop),/unsupported Codex invocation/);
   await new Promise(r=>setImmediate(r));assert.deepEqual(fx.trace,['q:initialize','n:initialized']);
  });
