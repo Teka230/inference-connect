@@ -2,6 +2,8 @@
 
 Provider-neutral execution and conversation connector contracts. IC-0 alpha: original, dependency-free TypeScript contracts and pure lifecycle/policy functions. No engines are invoked. No Codpets code is copied. Registry integration is planned, not implemented.
 
+The fixture-backed ACP adapter is described in [ACP](docs/ACP.md).
+
 ## Run
 
 Node >=22.16.0: `npm test`. With TypeScript installed separately, `npm run typecheck` checks the source in strict mode. Package publication is disabled (`private: true`).

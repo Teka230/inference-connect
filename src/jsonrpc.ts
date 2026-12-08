@@ -2,7 +2,7 @@ import type {Readable,Writable} from 'node:stream';
 import {readJsonLines} from './jsonl.ts';
 type Id=string|number;
 type Pending={resolve:(value:unknown)=>void;reject:(reason:Error)=>void;cleanup:()=>void};
-type Handler=(method:string,params:unknown)=>unknown|Promise<unknown>;
+type Handler=(method:string,params:unknown,id?:Id)=>unknown|Promise<unknown>;
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const id=(x:unknown):x is Id=>typeof x==='string'||typeof x==='number'&&Number.isSafeInteger(x);
 const has=(x:object,k:string)=>Object.hasOwn(x,k);
@@ -29,7 +29,7 @@ export function createJsonRpc(input:Readable,output:Writable,options:{onRequest?
    if(!has(v,'id')){try{const p=options.onNotification?.(method,params);if(p&&typeof (p as Promise<unknown>).then==='function'){void Promise.resolve(p).catch(()=>{});close();}}catch{close();}return;}
    if(!id(v.id)||incoming.has(v.id))throw Error('invalid or duplicate inbound ID');
    const i=v.id;if(!options.onRequest){error(i,-32601);return;}if(incoming.size>=max){error(i,-32000);return;}incoming.add(i);
-   void Promise.resolve().then(()=>options.onRequest!(method,params)).then(r=>respond(i,r),()=>error(i,-32000)).finally(()=>incoming.delete(i));return;
+   void Promise.resolve().then(()=>options.onRequest!(method,params,i)).then(r=>respond(i,r),()=>error(i,-32000)).finally(()=>incoming.delete(i));return;
   }
   if(typeof v.id!=='string'||has(v,'result')===has(v,'error'))throw Error('invalid RPC response');
   if(has(v,'error')&&(!obj(v.error)||!Number.isSafeInteger(v.error.code)||typeof v.error.message!=='string'))throw Error('invalid RPC error');
