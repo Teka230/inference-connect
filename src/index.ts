@@ -12,6 +12,7 @@ export * from './http-transport.ts';
 export * from './ollama.ts';
 export * from './ollama-thinking.ts';
 export * from './ollama-inventory.ts';
+export * from './ollama-residency.ts';
 export * from './ollama-options.ts';
 export * from './ollama-messages.ts';
 export * from './structured-output.ts';

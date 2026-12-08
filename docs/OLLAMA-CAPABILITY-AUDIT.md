@@ -27,10 +27,10 @@ Reviewed 2026-12-03. Scope: official native API, compatibility APIs, CLI, model 
 | Embeddings | /api/embed | output.embedding; scalar/batched input, dimensions, truncation | missing |
 | Usage and performance | final response metadata | observability.usage, latency, served_model; cache counts and finish reason | discarded |
 | Token probabilities | logprobs, top_logprobs | optional typed output metadata; API/model-specific | missing |
-| Model residency | keep_alive, load/unload, /api/ps | separate lifecycle/administration; not turn cancellation | missing |
-| Model management | pull, push, create, copy, delete; import / Modelfile | separate authorized management surface, no automatic mutations | missing |
+| Model residency | keep_alive, load/unload, /api/ps | separate lifecycle/administration; not turn cancellation | fixture load/unload for an installed local model; chat does not send keep_alive |
+| Model management | pull, push, create, copy, delete; import / Modelfile | separate authorized management surface, no automatic mutations | not implemented; residency has no pull or delete route |
 | External retrieval | /api/web_search, /api/web_fetch on ollama.com | authenticated external tools, not local-only | missing |
-| Official cloud | direct API key; signed-in local relay | separate activation offers, billing/auth/network scopes | explicitly excluded |
+| Official cloud | direct API key; signed-in local relay | separate activation offers, billing/auth/network scopes | classified and refused; no cloud client |
 | Compatibility | /v1/chat/completions, /v1/completions, /v1/embeddings, /v1/responses, /v1/messages, model list/detail | separate protocol surfaces, no blanket parity | missing |
 | Audio | documented CLI speech, OpenAI-compatible transcription/translation routes | input.audio, output.audio candidates; confirm runtime/model/route | missing |
 | Decision | CLI --ask/--choice/--level; System One reference linked by embed docs | classification/scoring/choice; version-gated capability family to design | missing |
@@ -51,7 +51,7 @@ Expose model-defined controls in Registry with passive evidence and exact model/
 - IC-3C: typed history (caller-owned, no invented native session), system instructions, generate/infill, sampling, truncation and structured outputs with output validation. Test unsupported options and invalid/incomplete schema results.
 - IC-3D: vision and embedding ports. Test bounded attachments, MIME/base64, multi-image requests, finite vectors and shape/dimension mismatch; reject unsupported model/route combos.
 - IC-3E: tool proposal/result replay; no auto-execution, explicit allowlists/approvals, parallel calls and bounded follow-up turns. Test tool-call plus thinking and malformed arguments. Implemented against fixtures; live Ollama qualification stays in IC-3G.
-- IC-3F: model lifecycle, safe local activation and optional cloud offers under distinct policy, then compatibility/audio/decision extensions based on versioned evidence. No implicit downloads, deletion, cloud fallback or shared daemon shutdown.
+- IC-3F: model lifecycle, safe local activation and optional cloud offers under distinct policy, then compatibility/audio/decision extensions based on versioned evidence. No implicit downloads, deletion, cloud fallback or shared daemon shutdown. IC-3F1 implements explicit local load/unload only. Compatibility, audio and decision remain unbuilt.
 - IC-3G: live qualification matrix with exact runtime/model digest, hardware, context configuration, positive and negative probes, combination tests (thinking+tools/vision/schema), latency, throughput, memory and privacy checks. Fixtures are not live model qualification.
 
 Registry must distinguish advertised model support, observed runtime support, connector implementation, authorization and qualification. Do not equate protocol compatibility with capability parity or local server address with local inference.

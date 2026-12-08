@@ -8,4 +8,4 @@ Node >=22.16.0: `npm test`. With TypeScript installed separately, `npm run typec
 
 ## Design
 
-See [architecture](docs/ARCHITECTURE.md). Tool calls are proposals: the host authorizes and executes them, and Connect only sequences that cycle. See [tool calling](docs/TOOL-CALLING.md). Apache-2.0 applies to this original code, not to third-party services, credentials or model licenses.
+See [architecture](docs/ARCHITECTURE.md). Tool calls are proposals: the host authorizes and executes them, and Connect only sequences that cycle. See [tool calling](docs/TOOL-CALLING.md). Loading or unloading an Ollama model is a separate host-granted operation: it never downloads, deletes, or stops the daemon. See [residency](docs/OLLAMA-RESIDENCY.md). Apache-2.0 applies to this original code, not to third-party services, credentials or model licenses.
