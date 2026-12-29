@@ -146,7 +146,7 @@ test('failed turns stay failed and an unobserved turn cannot be released',{timeo
   await fx.client.ports.activation.activate(activation,signal());
   await assert.rejects(fx.client.ports.invocation.start(req,signal()),/invalid Codex thread/);
   assert.deepEqual(fx.trace,['q:initialize','n:initialized','q:thread/start']);
- },undefined,undefined,()=>({thread:{id:'thr_1',historyMode:'none'}}));
+ },undefined,undefined,()=>({thread:{id:'thr_1',unexpectedField:'none'}}));
 });
 test('events wait for deltas that arrive after the turn acknowledgment',{timeout:15000},async()=>{
  let peer:Rpc|undefined;
