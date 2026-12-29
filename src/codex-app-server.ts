@@ -51,8 +51,10 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   const bytes=Buffer.byteLength(parsed.text);if(outputBytes+bytes>262144){fault('Codex output too large');return;}
   outputBytes+=bytes;if(kind==='reasoning')reasoning=true;push({kind,text:parsed.text,itemId:parsed.itemId});
  }
+ const V0160_THREAD_START_KEYS=['approvalPolicy','approvalsReviewer','cwd','disabledPluginIds','instructionSources','model','modelProvider','reasoningEffort','sandbox','serviceTier','thread'] as const;
+ const V0160_THREAD_KEYS=['agentNickname','agentRole','cliVersion','createdAt','cwd','ephemeral','forkedFromId','gitInfo','historyMode','id','model','modelProvider','name','originator','parentThreadId','path','preview','projectId','reasoningEffort','recencyAt','section','sectionEnteredAt','sessionId','source','status','threadSource','turns','updatedAt'] as const;
  function threadOf(value:unknown){
-  if(!obj(value)||!observe('thread',value.id))return false;
+  if(!obj(value)||!keys(value,V0160_THREAD_KEYS)||!observe('thread',value.id))return false;
   if(value.sessionId!==undefined&&!idOk(value.sessionId))return false;
   if(value.preview!==undefined&&(typeof value.preview!=='string'||value.preview.length>1024))return false;
   if(value.ephemeral!==undefined&&typeof value.ephemeral!=='boolean')return false;
@@ -136,7 +138,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
    const peer=rpc;starting=true;turnOpen=true;
    try{
     const thread=await peer.request('thread/start',{model},signal);
-    if(!obj(thread)||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
+    if(!obj(thread)||!keys(thread,V0160_THREAD_START_KEYS)||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
     threadId=(thread.thread as {id:string}).id;
     const started=await peer.request('turn/start',{threadId,input:[{type:'text',text:request.prompt}]},signal);
     if(!obj(started)||!keys(started,['turn'])||!turnShape(started.turn,'inProgress')||!idOk((started.turn as {id:unknown}).id))throw Error('invalid Codex turn');
