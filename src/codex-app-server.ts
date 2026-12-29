@@ -74,6 +74,10 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
    if(!obj(params)||!keys(params,['threadId','requestId'])||params.threadId!==threadId||!note(params.requestId))fault('invalid Codex notification');
    return;
   }
+  if(method==='remoteControl/status/changed'){
+   if(!obj(params))fault('invalid Codex notification');
+   return;
+  }
   if(method==='item/agentMessage/delta'){queueText('text',params);return;}
   if(method==='item/reasoning/textDelta'){queueText('reasoning',params);return;}
   if(method==='turn/completed'){

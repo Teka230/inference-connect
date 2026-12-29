@@ -280,6 +280,9 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
               if (frame.kind === 'user_input') {
                 continue;
               }
+              if (frame.kind === 'unsupported' && frame.event === 'step_update' && frame.stepType === 'system_message') {
+                continue;
+              }
               if (frame.kind === 'agent_response') {
                 if (frame.thinkingDelta) {
                   run.reasoningObserved = true;
