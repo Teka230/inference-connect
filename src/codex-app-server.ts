@@ -52,7 +52,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   outputBytes+=bytes;if(kind==='reasoning')reasoning=true;push({kind,text:parsed.text,itemId:parsed.itemId});
  }
  function threadOf(value:unknown){
-  if(!obj(value)||!keys(value,['id','sessionId','preview','ephemeral','modelProvider','createdAt'])||!observe('thread',value.id))return false;
+  if(!obj(value)||!observe('thread',value.id))return false;
   if(value.sessionId!==undefined&&!idOk(value.sessionId))return false;
   if(value.preview!==undefined&&(typeof value.preview!=='string'||value.preview.length>1024))return false;
   if(value.ephemeral!==undefined&&typeof value.ephemeral!=='boolean')return false;
@@ -136,7 +136,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
    const peer=rpc;starting=true;turnOpen=true;
    try{
     const thread=await peer.request('thread/start',{model},signal);
-    if(!obj(thread)||!keys(thread,['thread'])||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
+    if(!obj(thread)||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
     threadId=(thread.thread as {id:string}).id;
     const started=await peer.request('turn/start',{threadId,input:[{type:'text',text:request.prompt}]},signal);
     if(!obj(started)||!keys(started,['turn'])||!turnShape(started.turn,'inProgress')||!idOk((started.turn as {id:unknown}).id))throw Error('invalid Codex turn');
