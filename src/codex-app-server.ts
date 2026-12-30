@@ -62,8 +62,22 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   if(value.createdAt!==undefined&&typeof value.createdAt!=='string'&&(typeof value.createdAt!=='number'||!Number.isFinite(value.createdAt)))return false;
   return true;
  }
+ const V0160_TURN_KEYS=['completedAt','durationMs','error','id','items','itemsView','startedAt','status'] as const;
+ const V0160_BENIGN_NOTIFICATIONS=new Set([
+  'remoteControl/status/changed',
+  'account/updated',
+  'account/rateLimits/updated',
+  'warning',
+  'mcpServer/startupStatus/updated',
+  'thread/status/changed',
+  'thread/tokenUsage/updated',
+  'item/started',
+  'item/completed',
+  'hook/started',
+  'hook/completed',
+ ]);
  function turnShape(value:unknown,status:'inProgress'|'completed'|'interrupted'|'failed'){
-  if(!obj(value)||!keys(value,['id','status','items','error'])||value.status!==status||!observe('turn',value.id))return false;
+  if(!obj(value)||!keys(value,V0160_TURN_KEYS)||value.status!==status||!observe('turn',value.id))return false;
   if(value.items!==undefined&&(!Array.isArray(value.items)||value.items.length>256))return false;
   if(status==='failed')return obj(value.error)&&keys(value.error,['message'])&&note(value.error.message);
   return value.error===undefined||value.error===null;
@@ -71,19 +85,19 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
  function onNotification(method:string,params:unknown){
   if(failure)return;
   if(method==='thread/started'){if(!obj(params)||!keys(params,['thread'])||!threadOf(params.thread))fault('invalid Codex thread');return;}
-  if(method==='turn/started'){if(!obj(params)||!keys(params,['turn'])||!turnShape(params.turn,'inProgress'))fault('invalid Codex turn');return;}
+  if(method==='turn/started'){if(!obj(params)||!keys(params,['threadId','turn'])||!optionalThread(params.threadId)||!turnShape(params.turn,'inProgress'))fault('invalid Codex turn');return;}
   if(method==='serverRequest/resolved'){
    if(!obj(params)||!keys(params,['threadId','requestId'])||params.threadId!==threadId||!note(params.requestId))fault('invalid Codex notification');
    return;
   }
-  if(method==='remoteControl/status/changed'||method==='account/updated'||method==='warning'||method==='mcpServer/startupStatus/updated'){
+  if(V0160_BENIGN_NOTIFICATIONS.has(method)){
    if(!obj(params))fault('invalid Codex notification');
    return;
   }
   if(method==='item/agentMessage/delta'){queueText('text',params);return;}
   if(method==='item/reasoning/textDelta'){queueText('reasoning',params);return;}
   if(method==='turn/completed'){
-   if(!obj(params)||!keys(params,['turn'])||!obj(params.turn)||!['completed','interrupted','failed'].includes(String(params.turn.status))||!turnShape(params.turn,params.turn.status as 'completed'|'interrupted'|'failed')){fault('invalid Codex turn');return;}
+   if(!obj(params)||!keys(params,['threadId','turn'])||!optionalThread(params.threadId)||!obj(params.turn)||!['completed','interrupted','failed'].includes(String(params.turn.status))||!turnShape(params.turn,params.turn.status as 'completed'|'interrupted'|'failed')){fault('invalid Codex turn');return;}
    if(finished||(open&&!open.settled)){fault('Codex turn ended during approval');return;}
    finished=true;push({kind:'done',status:params.turn.status as 'completed'|'interrupted'|'failed'});return;
   }
@@ -119,7 +133,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   discovery:{inspect},
   activation:{async activate(a:Activation,signal:AbortSignal){
    if(disposed||quarantined||activating||rpc||lease||signal.aborted||a.schemaVersion!=='activation/v1'||a.id!==activationId||a.connectorId!==descriptor.id||a.kind!=='attach'||a.transport!=='stdio'||a.protocol!=='codex-app-server'||a.ownership!=='borrowed'||a.lifecycle!=='one-shot')throw Error('Codex activation rejected');
-   activating=true;const peer=createJsonRpc(config.streams.input,config.streams.output,{onRequest,onNotification,timeoutMs});rpc=peer;
+   activating=true;const peer=createJsonRpc(config.streams.input,config.streams.output,{onRequest,onNotification,timeoutMs,requireJsonRpcVersion:false});rpc=peer;
    try{
     const init=await peer.request('initialize',{clientInfo},signal);
     if(!obj(init)||signal.aborted||disposed)throw Error('invalid Codex initialize result');
