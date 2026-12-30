@@ -103,16 +103,19 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   }
   fault('unsupported Codex notification');
  }
+ const V0160_FILE_APPROVAL_KEYS=['grantRoot','itemId','reason','startedAtMs','threadId','turnId'] as const;
+ const V0160_COMMAND_APPROVAL_KEYS=['approvalId','command','commandActions','cwd','environmentId','itemId','kind','networkApprovalContext','proposedExecpolicyAmendment','proposedNetworkPolicyAmendments','reason','startedAtMs','threadId','turnId'] as const;
  function onRequest(method:string,params:unknown){
   const file=method==='item/fileChange/requestApproval';
   if(method!=='item/commandExecution/requestApproval'&&!file){fault('unsupported Codex request');throw Error('unsupported Codex request');}
-  const allowed=file?['itemId','threadId','turnId','reason','grantRoot']:['itemId','threadId','turnId','reason','command','cwd'];
+  const allowed=file?V0160_FILE_APPROVAL_KEYS:V0160_COMMAND_APPROVAL_KEYS;
   if(failure||finished||!turnOpen||!threadId||open||!obj(params)||!keys(params,allowed)||!idOk(params.itemId)||params.threadId!==threadId||!observe('turn',params.turnId)){fault('invalid Codex approval');throw Error('invalid Codex approval');}
-  for(const field of ['reason','command','cwd','grantRoot']){const v=params[field];if(v!==undefined&&!note(v)){fault('invalid Codex approval');throw Error('invalid Codex approval');}}
+  for(const field of ['reason','command','cwd','grantRoot']){const v=params[field];if(v!==undefined&&v!==null&&!note(v)){fault('invalid Codex approval');throw Error('invalid Codex approval');}}
+  const approvalId=typeof params.approvalId==='string'&&idOk(params.approvalId)?params.approvalId:params.itemId as string;
   const command=params.command,cwd=params.cwd,reason=params.reason,root=params.grantRoot;
   const description=file?(typeof root==='string'?root:typeof reason==='string'?reason:'file change'):(typeof command==='string'?command:typeof cwd==='string'?cwd:typeof reason==='string'?reason:'command execution');
   return new Promise((resolve,reject)=>{
-   open={id:params.itemId as string,description,expiresAt:new Date(Date.now()+300000).toISOString(),emitted:false,settled:false,resolve,reject};
+   open={id:approvalId,description,expiresAt:new Date(Date.now()+300000).toISOString(),emitted:false,settled:false,resolve,reject};
    push({kind:'approval'});
   });
  }
