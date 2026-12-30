@@ -51,8 +51,8 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   const bytes=Buffer.byteLength(parsed.text);if(outputBytes+bytes>262144){fault('Codex output too large');return;}
   outputBytes+=bytes;if(kind==='reasoning')reasoning=true;push({kind,text:parsed.text,itemId:parsed.itemId});
  }
- const V0160_THREAD_START_KEYS=['approvalPolicy','approvalsReviewer','cwd','disabledPluginIds','instructionSources','model','modelProvider','reasoningEffort','sandbox','serviceTier','thread'] as const;
- const V0160_THREAD_KEYS=['agentNickname','agentRole','cliVersion','createdAt','cwd','ephemeral','forkedFromId','gitInfo','historyMode','id','model','modelProvider','name','originator','parentThreadId','path','preview','projectId','reasoningEffort','recencyAt','section','sectionEnteredAt','sessionId','source','status','threadSource','turns','updatedAt'] as const;
+ const V0160_THREAD_START_KEYS=['activePermissionProfile','approvalPolicy','approvalsReviewer','cwd','disabledPluginIds','instructionSources','model','modelProvider','multiAgentMode','reasoningEffort','runtimeWorkspaceRoots','sandbox','serviceTier','thread'] as const;
+ const V0160_THREAD_KEYS=['agentNickname','agentRole','canAcceptDirectInput','cliVersion','createdAt','cwd','daybreakEnabled','environments','ephemeral','extra','forkedFromId','gitInfo','historyMode','id','model','modelProvider','name','originator','parentThreadId','path','preview','projectId','reasoningEffort','recencyAt','section','sectionEnteredAt','sessionId','source','status','threadSource','turns','updatedAt'] as const;
  function threadOf(value:unknown){
   if(!obj(value)||!keys(value,V0160_THREAD_KEYS)||!observe('thread',value.id))return false;
   if(value.sessionId!==undefined&&!idOk(value.sessionId))return false;
@@ -76,7 +76,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
    if(!obj(params)||!keys(params,['threadId','requestId'])||params.threadId!==threadId||!note(params.requestId))fault('invalid Codex notification');
    return;
   }
-  if(method==='remoteControl/status/changed'){
+  if(method==='remoteControl/status/changed'||method==='account/updated'||method==='warning'||method==='mcpServer/startupStatus/updated'){
    if(!obj(params))fault('invalid Codex notification');
    return;
   }
