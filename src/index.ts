@@ -16,6 +16,8 @@ export * from './cursor-frames.ts';
 export * from './cursor.ts';
 export * from './http-transport.ts';
 export * from './openai-compatible.ts';
+export * from './anthropic.ts';
+export * from './gemini.ts';
 export * from './ollama.ts';
 export * from './ollama-thinking.ts';
 export * from './ollama-inventory.ts';
