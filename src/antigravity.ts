@@ -246,7 +246,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
               });
             });
             child.stdin.end();
-            return { executionId: request.id, nativeTurnRef: null };
+            return { executionId: request.id, nativeSessionRef: run.conversationId, nativeTurnRef: null };
           } catch (err) {
             activeRun = null;
             throw err;
@@ -292,6 +292,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
                     seq: next(),
                     at: at(),
                     nativeRef: frame.conversationId,
+                    nativeSessionRef: frame.conversationId,
                     kind: 'reasoning_delta',
                     text: frame.thinkingDelta,
                   };
@@ -303,6 +304,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
                     seq: next(),
                     at: at(),
                     nativeRef: frame.conversationId,
+                    nativeSessionRef: frame.conversationId,
                     kind: 'text_delta',
                     text: frame.textDelta,
                   };
@@ -315,7 +317,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
                 if (Object.keys(frame.usage).length > 0) lastUsage = frame.usage;
                 if (run.cancelRequested || frame.status === 'CANCELLED') {
                   run.terminalState = 'cancelled';
-                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), nativeRef: frame.conversationId, kind: 'cancelled' };
+                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), nativeRef: frame.conversationId, nativeSessionRef: frame.conversationId, kind: 'cancelled' };
                 } else if (frame.status === 'SUCCESS') {
                   run.terminalState = 'completed';
                   yield {
@@ -324,6 +326,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
                     seq: next(),
                     at: at(),
                     nativeRef: frame.conversationId,
+                    nativeSessionRef: frame.conversationId,
                     kind: 'completed',
                     result: {
                       servedModel: checked.servedModelLabel,
@@ -334,7 +337,7 @@ export function createAntigravityConnector(config: AntigravityConfig): Connector
                   };
                 } else {
                   run.terminalState = 'failed';
-                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), nativeRef: frame.conversationId, kind: 'failed' };
+                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), nativeRef: frame.conversationId, nativeSessionRef: frame.conversationId, kind: 'failed' };
                 }
                 return;
               }

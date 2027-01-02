@@ -30,7 +30,7 @@ export interface Conversation { schemaVersion:'conversation/v1'; bindingId:Ref; 
 export interface Artifact { schemaVersion:'artifact/v1'; id:Ref; executionId:Ref; nativeTurnRef:Ref|null; mediaType:string; bytes:number; sha256:string; origin:'native-event'|'download'|'workspace'|'response'; attribution:'verified'|'unverified'; contentRef:Ref }
 export interface Approval { schemaVersion:'approval/v1'; id:Ref; executionId:Ref; nativeRequestRef:Ref; description:string; expiresAt:string; options:readonly ('approve'|'reject')[] }
 export type State='created'|'authorizing'|'running'|'awaiting_approval'|'cancelling'|'disconnected'|'completed'|'failed'|'cancelled';
-export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:number; at:string; nativeRef?:Ref } & (
+export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:number; at:string; nativeRef?:Ref; nativeSessionRef?:Ref|null; nativeTurnRef?:Ref|null; nativeItemRef?:Ref|null } & (
  {kind:'authorizing'|'started'|'disconnected'|'cancel_requested'|'failed'|'cancelled'}|
  {kind:'completed';result?:GenerationResult;embedding?:never}|
  {kind:'completed';result?:never;embedding:EmbeddingBatch}|
@@ -40,7 +40,7 @@ export type Event = { schemaVersion:'execution-event/v1'; executionId:Ref; seq:n
  {kind:'reconciled';remoteState:'running'|'cancelling'|'completed'|'failed'|'cancelled'}|
  {kind:'text_delta'|'reasoning_delta';text:string}|{kind:'tool_calls';calls:readonly ToolCall[]}|{kind:'artifact';artifact:Artifact});
 export interface Receipt { schemaVersion:'execution-receipt/v1'; executionId:Ref; bindingId:Ref; policyId:Ref; requestedModel:Ref|null; servedModel:Ref|null; nativeSessionRef:Ref|null; nativeTurnRef:Ref|null; state:State; lastSequence:number; artifactRefs:readonly Ref[]; approval?:Approval; generationResult?:GenerationResult; requestedControls?:InferenceControls; embeddingResult?:EmbeddingSummary }
-export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null}> }
+export interface InvocationPort { start(request:Invocation,signal:AbortSignal):Promise<{executionId:Ref;nativeTurnRef:Ref|null;nativeSessionRef?:Ref|null}> }
 export interface ActivationPort { activate(activation:Activation,signal:AbortSignal):Promise<{connectionRef:Ref}>; release(connectionRef:Ref):Promise<void> }
 export interface EventPort { events(executionId:Ref,afterSequence:number,signal:AbortSignal):AsyncIterable<Event> }
 export interface SessionPort { read(binding:Binding,signal:AbortSignal):Promise<Conversation>; resume(binding:Binding,signal:AbortSignal):Promise<{nativeSessionRef:Ref}> }

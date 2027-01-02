@@ -62,7 +62,7 @@ test('ACP fixture relays one session and ignores the user echo',{timeout:15000},
   const last=seen.at(-1);assert.equal(last?.kind,'completed');
   if(last?.kind==='completed'){assert.equal(last.nativeRef,'msg_1');assert.equal(last.result?.servedModel,'acp-session');assert.equal(last.result?.finishReason,'end_turn');assert.equal(last.result?.reasoningTraceObserved,true);assert.deepEqual(last.result?.usage,{});}
   const done=m.status('r');
-  assert.equal(done.state,'completed');assert.equal(done.nativeSessionRef,null);assert.equal(done.requestedModel,null);assert.equal(done.servedModel,'acp-session');
+  assert.equal(done.state,'completed');assert.equal(done.nativeSessionRef,'sess_1');assert.equal(done.requestedModel,null);assert.equal(done.servedModel,'acp-session');
   assert.deepEqual(env.calls.map(call=>call.method),['initialize','session/new','session/prompt']);
   assert.deepEqual(env.calls[0]?.params,{protocolVersion:2,capabilities:{},info:{name:'inference-connect',title:'Inference Connect',version:'0.1.0-alpha.0'}});
   assert.deepEqual(env.calls[1]?.params,{cwd:'/tmp/workspace'});

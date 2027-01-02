@@ -163,7 +163,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
     if(!obj(started)||!keys(started,['turn'])||!turnShape(started.turn,'inProgress')||!idOk((started.turn as {id:unknown}).id))throw Error('invalid Codex turn');
     turnId=(started.turn as {id:string}).id;
     if(failure||signal.aborted||disposed||!lease)throw Error(failure??'start aborted');
-    turn={id:request.id,turnId,complete:false};return {executionId:request.id,nativeTurnRef:turnId};
+    turn={id:request.id,turnId,complete:false};return {executionId:request.id,nativeSessionRef:threadId,nativeTurnRef:turnId};
    }catch(e){quarantined=true;dirty=true;rejectOpen(e instanceof Error?e:Error('Codex start failed'));throw e;}finally{starting=false;}
   }},
   events:{async *events(id:string,after:number,signal:AbortSignal):AsyncGenerator<Event>{
@@ -178,7 +178,9 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
      if(n.kind==='fault'||failure)throw Error(n.kind==='fault'?n.message:failure??'Codex stream failed');
      if(n.kind==='text'||n.kind==='reasoning'){
       const kind=n.kind==='text'?'text_delta':'reasoning_delta';
-      const event:Event=n.itemId?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text,nativeRef:n.itemId}:{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text};
+      const event:Event=n.itemId
+        ?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text,nativeRef:n.itemId,nativeSessionRef:threadId,nativeTurnRef:current.turnId,nativeItemRef:n.itemId}
+        :{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text,nativeSessionRef:threadId,nativeTurnRef:current.turnId,nativeItemRef:null};
       yield event;continue;
      }
      if(n.kind==='approval'){
@@ -189,7 +191,11 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
      if(n.kind==='decided'){if(!open)throw Error('invalid Codex approval');yield {schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'approval_decided',approvalId:open.id,decision:n.decision};continue;}
      if(n.kind!=='done')throw Error('Codex stream failed');
      current.complete=true;
-     const done:Event=n.status==='completed'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'completed',nativeRef:current.turnId,result:{servedModel:model,finishReason:'completed',usage:{},reasoningTraceObserved:reasoning}}:n.status==='interrupted'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'cancelled',nativeRef:current.turnId}:{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'failed',nativeRef:current.turnId};
+     const done:Event=n.status==='completed'
+       ?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'completed',nativeRef:current.turnId,nativeSessionRef:threadId,nativeTurnRef:current.turnId,result:{servedModel:model,finishReason:'completed',usage:{},reasoningTraceObserved:reasoning}}
+       :n.status==='interrupted'
+         ?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'cancelled',nativeRef:current.turnId,nativeSessionRef:threadId,nativeTurnRef:current.turnId}
+         :{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'failed',nativeRef:current.turnId,nativeSessionRef:threadId,nativeTurnRef:current.turnId};
      yield done;return;
     }
    }finally{reading=false;if(!paused&&!current.complete){quarantined=true;dirty=true;rejectOpen(Error('Codex stream aborted'));}}

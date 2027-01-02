@@ -41,7 +41,7 @@ test('Codex fixture handshake streams text without launching a process',{timeout
   assert.deepEqual((await ports.discovery.inspect(signal())).capabilityIds,['input.text','output.text','execution.streaming']);
   assert.deepEqual(fx.trace,[]);
   const m=manager(fx.client);const started=await m.start(req,activation,signal());
-  assert.equal(started.state,'running');assert.equal(started.nativeTurnRef,'turn_1');assert.equal(started.nativeSessionRef,null);
+  assert.equal(started.state,'running');assert.equal(started.nativeTurnRef,'turn_1');assert.equal(started.nativeSessionRef,'thr_1');
   const events=await collect(m);
   assert.deepEqual(events.map(e=>e.kind),['reasoning_delta','text_delta','text_delta','completed']);
   assert.equal(events.filter(e=>e.kind==='text_delta').map(e=>e.text).join(''),'Bonjour');
@@ -136,7 +136,7 @@ test('failed turns stay failed and an unobserved turn cannot be released',{timeo
  },()=>{});
  await withFixture(async fx=>{
   const stop=signal();const lease=await fx.client.ports.activation.activate(activation,stop);
-  assert.deepEqual(await fx.client.ports.invocation.start(req,stop),{executionId:'r',nativeTurnRef:'turn_1'});
+  assert.deepEqual(await fx.client.ports.invocation.start(req,stop),{executionId:'r',nativeSessionRef:'thr_1',nativeTurnRef:'turn_1'});
   await assert.rejects(fx.client.ports.activation.release(lease.connectionRef),/unconfirmed/);
   const events:Event[]=[];for await(const e of fx.client.ports.events.events('r',2,stop))events.push(e);
   assert.deepEqual(events.map(e=>e.kind),['failed']);assert.equal('result' in (events[0]??{}),false);
@@ -152,7 +152,7 @@ test('events wait for deltas that arrive after the turn acknowledgment',{timeout
  let peer:Rpc|undefined;
  await withFixture(async fx=>{
   const stop=signal();await fx.client.ports.activation.activate(activation,stop);
-  assert.deepEqual(await fx.client.ports.invocation.start(req,stop),{executionId:'r',nativeTurnRef:'turn_1'});
+  assert.deepEqual(await fx.client.ports.invocation.start(req,stop),{executionId:'r',nativeSessionRef:'thr_1',nativeTurnRef:'turn_1'});
   const iter=fx.client.ports.events.events('r',2,stop)[Symbol.asyncIterator]();const first=iter.next();
   peer?.notify('item/agentMessage/delta',{itemId:'item_1',delta:'later'});
   peer?.notify('turn/completed',{turn:{id:'turn_1',status:'completed',items:[],error:null}});

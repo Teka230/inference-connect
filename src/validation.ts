@@ -51,7 +51,7 @@ const event:Check=v=>{
  if(k==='completed'&&Object.hasOwn(o,'result')&&Object.hasOwn(o,'embedding'))return false;
  if(k==='reconciled'&&(o.remoteState==='awaiting_approval')!==Object.hasOwn(o,'approval'))return false;
  if(k==='artifact'&&(o.artifact===null||typeof o.artifact!=='object'||(o.artifact as {attribution?:unknown}).attribution!=='unverified'))return false;
- return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,...(k==='completed'?{result:generationResult,embedding:isEmbeddingBatch}:{}),...(k==='reconciled'?{approval}:{})})(v);
+ return typeof k==='string'&&Object.hasOwn(variants,k)&&shape({...base,kind:one(k),...variants[k]},{nativeRef:str,nativeSessionRef:nullable(str),nativeTurnRef:nullable(str),nativeItemRef:nullable(str),...(k==='completed'?{result:generationResult,embedding:isEmbeddingBatch}:{}),...(k==='reconciled'?{approval}:{})})(v);
 };
 /** JSON boundary validation, not authentication or semantic authorization. Returns a detached copy. */
 function parse<T>(v:unknown,check:Check,label:string):T{

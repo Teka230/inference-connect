@@ -218,7 +218,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
               });
             });
             child.stdin.end();
-            return { executionId: request.id, nativeTurnRef: null };
+            return { executionId: request.id, nativeSessionRef: run.sessionId, nativeTurnRef: null };
           } catch (err) {
             activeRun = null;
             throw err;
@@ -258,7 +258,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
             emitted = true;
             outputBytes += Buffer.byteLength(chunk, 'utf8');
             if (outputBytes > CURSOR_MAX_TEXT_BYTES) throw Error('Cursor output too large');
-            return { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId } : {}), kind: 'text_delta', text: chunk };
+            return { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId, nativeSessionRef: run.sessionId } : {}), kind: 'text_delta', text: chunk };
           };
 
           try {
@@ -285,7 +285,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
                     executionId,
                     seq: next(),
                     at: at(),
-                    ...(run.sessionId ? { nativeRef: run.sessionId } : {}),
+                    ...(run.sessionId ? { nativeRef: run.sessionId, nativeSessionRef: run.sessionId } : {}),
                     kind: 'reasoning_delta',
                     text: frame.text,
                   };
@@ -311,7 +311,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
                 if (Object.keys(frame.usage).length > 0) lastUsage = frame.usage;
                 if (run.cancelRequested) {
                   run.terminalState = 'cancelled';
-                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId } : {}), kind: 'cancelled' };
+                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId, nativeSessionRef: run.sessionId } : {}), kind: 'cancelled' };
                 } else if (!frame.isError && frame.status === 'success') {
                   if (!emitted && frame.text) yield textEvent(frame.text);
                   run.terminalState = 'completed';
@@ -320,7 +320,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
                     executionId,
                     seq: next(),
                     at: at(),
-                    ...(run.sessionId ? { nativeRef: run.sessionId } : {}),
+                    ...(run.sessionId ? { nativeRef: run.sessionId, nativeSessionRef: run.sessionId } : {}),
                     kind: 'completed',
                     result: {
                       servedModel,
@@ -331,7 +331,7 @@ export function createCursorConnector(config: CursorConfig): Connector & { dispo
                   };
                 } else {
                   run.terminalState = 'failed';
-                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId } : {}), kind: 'failed' };
+                  yield { schemaVersion: 'execution-event/v1', executionId, seq: next(), at: at(), ...(run.sessionId ? { nativeRef: run.sessionId, nativeSessionRef: run.sessionId } : {}), kind: 'failed' };
                 }
                 return;
               }

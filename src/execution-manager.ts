@@ -6,7 +6,7 @@ import {initial,reduce} from './lifecycle.ts';
 import {policyGate} from './policy.ts';
 import {parseArtifact,parseInvocation,parseUsagePolicy,parseEvent} from './validation.ts';
 type Registry={get(id:string):Connector|undefined};
-type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;turn:string|null;artifacts:Map<string,Artifact>;generationResult?:GenerationResult;embeddingResult?:EmbeddingSummary;busy:boolean};
+type Run={request:Invocation;policy:UsagePolicy;connector:Connector;state:ReturnType<typeof initial>;connection:string|null;session:string|null;turn:string|null;artifacts:Map<string,Artifact>;generationResult?:GenerationResult;embeddingResult?:EmbeddingSummary;busy:boolean};
 const sameArtifact=(a:Artifact,b:Artifact)=>a.schemaVersion===b.schemaVersion&&a.id===b.id&&a.executionId===b.executionId&&a.nativeTurnRef===b.nativeTurnRef&&a.mediaType===b.mediaType&&a.bytes===b.bytes&&a.sha256===b.sha256&&a.origin===b.origin&&a.attribution===b.attribution&&a.contentRef===b.contentRef;
 const terminal=(s:string)=>['completed','failed','cancelled'].includes(s);
 /** In-memory coordinator for trusted connectors and host-supplied policy resolution.
@@ -26,12 +26,14 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
   if(e.kind==='artifact'&&r.artifacts.has(e.artifact.id))throw Error('duplicate artifact');
   if(e.kind==='artifact'&&r.artifacts.size>=32)throw Error('artifact limit');
   r.state=reduce(r.state,e);
+  if(e.nativeSessionRef!==undefined&&e.nativeSessionRef!==null)r.session=e.nativeSessionRef;
+  if(e.nativeTurnRef!==undefined&&e.nativeTurnRef!==null)r.turn=e.nativeTurnRef;
   if(e.kind==='completed'&&e.embedding)r.embeddingResult={servedModel:e.embedding.servedModel,dimensions:e.embedding.dimensions,inputCount:e.embedding.vectors.length,usage:structuredClone(e.embedding.usage),truncateRequested:r.request.embedding?.truncate??false};if(e.kind==='artifact')r.artifacts.set(e.artifact.id,structuredClone(e.artifact));if(e.kind==='completed'&&e.result)r.generationResult=structuredClone(e.result);}
  function local(r:Run,kind:'authorizing'|'started'|'failed'|'disconnected'){
   const event:Event={schemaVersion:'execution-event/v1',executionId:r.request.id,seq:r.state.seq+1,at:new Date().toISOString(),kind};
   apply(r,event);return event;
  }
- function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:null,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts.keys()],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{}),...(r.state.approval?{approval:structuredClone(r.state.approval)}:{})};}
+ function receipt(r:Run):Receipt{return {schemaVersion:'execution-receipt/v1',executionId:r.request.id,bindingId:r.request.binding.id,policyId:r.policy.id,requestedModel:r.request.binding.modelId,servedModel:r.generationResult?.servedModel??r.embeddingResult?.servedModel??null,nativeSessionRef:r.session,nativeTurnRef:r.turn,state:r.state.state,lastSequence:r.state.seq,artifactRefs:[...r.artifacts.keys()],...(r.request.controls?{requestedControls:structuredClone(r.request.controls)}:{}),...(r.generationResult?{generationResult:structuredClone(r.generationResult)}:{}),...(r.embeddingResult?{embeddingResult:structuredClone(r.embeddingResult)}:{}),...(r.state.approval?{approval:structuredClone(r.state.approval)}:{})};}
  async function exclusive<T>(r:Run,fn:()=>Promise<T>):Promise<T>{if(r.busy)throw Error('execution busy');r.busy=true;try{return await fn();}finally{r.busy=false;}}
  /** Validated pull-based events, with no automatic content retention. One consumer per run. */
  async function* stream(id:string,signal:AbortSignal):AsyncGenerator<Event>{
@@ -64,7 +66,7 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
    const policy=parseUsagePolicy(raw);
    if(!policyGate(request.binding,request.use,policy).allowed)throw Error('policy denied');
    if(signal.aborted||runs.has(request.id))throw Error('aborted or duplicate execution');
-   const r:Run={request,policy,connector,state:initial(request.id),connection:null,turn:null,artifacts:new Map(),busy:true};
+   const r:Run={request,policy,connector,state:initial(request.id),connection:null,session:request.binding.sessionRef??null,turn:null,artifacts:new Map(),busy:true};
    runs.set(request.id,r);local(r,'authorizing');
    let attempted=false;
    try{
@@ -74,7 +76,8 @@ export function createExecutionManager(registry:Registry,resolvePolicy:(request:
     if(signal.aborted||!policyGate(request.binding,request.use,policy).allowed)throw Error('authorization expired or aborted');
     attempted=true;
     const ack=await connector.ports.invocation.start(structuredClone(request),signal);
-    if(ack.executionId!==request.id||!(ack.nativeTurnRef===null||typeof ack.nativeTurnRef==='string'&&ack.nativeTurnRef.length>0))throw Error('invalid start acknowledgment');
+    if(ack.executionId!==request.id||!(ack.nativeTurnRef===null||typeof ack.nativeTurnRef==='string'&&ack.nativeTurnRef.length>0)||!(ack.nativeSessionRef===undefined||ack.nativeSessionRef===null||typeof ack.nativeSessionRef==='string'&&ack.nativeSessionRef.length>0))throw Error('invalid start acknowledgment');
+    if(ack.nativeSessionRef!==undefined)r.session=ack.nativeSessionRef;
     r.turn=ack.nativeTurnRef;local(r,'started');
    }catch{local(r,attempted?'disconnected':'failed');}
    finally{r.busy=false;}

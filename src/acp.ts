@@ -147,7 +147,7 @@ export function createAcpConnector(config:AcpConfig):Connector & {dispose():Prom
     const inserted=await peer.request('session/prompt',{sessionId,prompt:[{type:'text',text:request.prompt}]},signal);
     if(!obj(inserted)||!allowed(inserted,['messageId','_meta'],['messageId'])||!idOk(inserted.messageId)||(hintedUser!==null&&hintedUser!==inserted.messageId))throw Error('invalid ACP prompt');
     promptMessageId=inserted.messageId;if(failure||signal.aborted||disposed||!lease)throw Error(failure??'start aborted');
-    turn={id:request.id,messageId:promptMessageId,complete:false};return {executionId:request.id,nativeTurnRef:promptMessageId};
+    turn={id:request.id,messageId:promptMessageId,complete:false};return {executionId:request.id,nativeSessionRef:sessionId,nativeTurnRef:promptMessageId};
    }catch(e){quarantined=true;dirty=true;rejectOpen(e instanceof Error?e:Error('ACP start failed'));throw e;}finally{starting=false;}
   }},
   events:{async *events(id:string,after:number,signal:AbortSignal):AsyncGenerator<Event>{
@@ -159,7 +159,7 @@ export function createAcpConnector(config:AcpConfig):Connector & {dispose():Prom
     while(true){
      const n=await take(signal);
      if(n.kind==='fault'||failure)throw Error(n.kind==='fault'?n.message:failure??'ACP stream failed');
-     if(n.kind==='text'||n.kind==='reasoning'){const kind=n.kind==='text'?'text_delta':'reasoning_delta';const event:Event={schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text,nativeRef:n.messageId};yield event;continue;}
+     if(n.kind==='text'||n.kind==='reasoning'){const kind=n.kind==='text'?'text_delta':'reasoning_delta';const event:Event={schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind,text:n.text,nativeRef:n.messageId,nativeSessionRef:sessionId,nativeTurnRef:current.messageId,nativeItemRef:n.messageId};yield event;continue;}
      if(n.kind==='approval'){
       if(!open||open.settled)throw Error('invalid ACP approval');
       const approval:Approval={schemaVersion:'approval/v1',id:open.id,executionId:id,nativeRequestRef:open.id,description:open.title,expiresAt:open.expiresAt,options:['approve','reject']};
@@ -168,7 +168,7 @@ export function createAcpConnector(config:AcpConfig):Connector & {dispose():Prom
      if(n.kind==='decided'){if(!open)throw Error('invalid ACP approval');yield {schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'approval_decided',approvalId:open.id,decision:n.decision};continue;}
      if(n.kind!=='done')throw Error('ACP stream failed');
      current.complete=true;
-     const done:Event=n.stop==='cancelled'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'cancelled',nativeRef:current.messageId}:n.stop==='error'||n.stop==='refusal'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'failed',nativeRef:current.messageId}:{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'completed',nativeRef:current.messageId,result:{servedModel:'acp-session',finishReason:n.stop,usage:{},reasoningTraceObserved:reasoning}};
+     const done:Event=n.stop==='cancelled'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'cancelled',nativeRef:current.messageId,nativeSessionRef:sessionId,nativeTurnRef:current.messageId}:n.stop==='error'||n.stop==='refusal'?{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'failed',nativeRef:current.messageId,nativeSessionRef:sessionId,nativeTurnRef:current.messageId}:{schemaVersion:'execution-event/v1',executionId:id,seq:++seq,at:at(),kind:'completed',nativeRef:current.messageId,nativeSessionRef:sessionId,nativeTurnRef:current.messageId,result:{servedModel:'acp-session',finishReason:n.stop,usage:{},reasoningTraceObserved:reasoning}};
      yield done;return;
     }
    }finally{reading=false;if(!paused&&!current.complete){quarantined=true;dirty=true;rejectOpen(Error('ACP stream aborted'));}}
