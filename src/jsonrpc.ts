@@ -9,8 +9,8 @@ const has=(x:object,k:string)=>Object.hasOwn(x,k);
 const validParams=(x:unknown)=>x===undefined||obj(x)||Array.isArray(x);
 export class RpcRemoteError extends Error{readonly code:number;constructor(code:number){super('remote RPC error '+code);this.code=code;}}
 /** Owns the supplied streams. Bidirectional newline-delimited JSON-RPC 2.0 subset. */
-export function createJsonRpc(input:Readable,output:Writable,options:{onRequest?:Handler;onNotification?:Handler;maxFrameBytes?:number;maxPending?:number;timeoutMs?:number}={}){
- const limit=options.maxFrameBytes??65536,max=options.maxPending??32,timeout=options.timeoutMs??10000;
+export function createJsonRpc(input:Readable,output:Writable,options:{onRequest?:Handler;onNotification?:Handler;maxFrameBytes?:number;maxPending?:number;timeoutMs?:number;requireJsonRpcVersion?:boolean}={}){
+ const limit=options.maxFrameBytes??65536,max=options.maxPending??32,timeout=options.timeoutMs??10000,requireVersion=options.requireJsonRpcVersion!==false;
  if(!Number.isSafeInteger(limit)||limit<1||limit>8388608||!Number.isSafeInteger(max)||max<1||max>256||!Number.isSafeInteger(timeout)||timeout<1||timeout>600000)throw Error('invalid RPC limits');
  const pending=new Map<string,Pending>(),incoming=new Set<Id>();let counter=0,closed=false;
  function close(){if(closed)return;closed=true;for(const p of pending.values()){p.cleanup();p.reject(Error('RPC connection closed'));}pending.clear();input.destroy();output.destroy();}
@@ -22,7 +22,7 @@ export function createJsonRpc(input:Readable,output:Writable,options:{onRequest?
  function respond(i:Id,result:unknown){try{send({jsonrpc:'2.0',id:i,result:result===undefined?null:result});}catch{close();}}
  function error(i:Id,code:number){try{send({jsonrpc:'2.0',id:i,error:{code,message:'Request rejected'}});}catch{close();}}
  function receive(v:unknown){
-  if(!obj(v)||v.jsonrpc!=='2.0')throw Error('invalid RPC envelope');
+  if(!obj(v)||(requireVersion?v.jsonrpc!=='2.0':(v.jsonrpc!==undefined&&v.jsonrpc!=='2.0')))throw Error('invalid RPC envelope');
   if(has(v,'method')){
    if(typeof v.method!=='string'||!v.method||has(v,'result')||has(v,'error')||!validParams(v.params))throw Error('invalid RPC request');
    const method=v.method,params=v.params;

@@ -51,8 +51,10 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   const bytes=Buffer.byteLength(parsed.text);if(outputBytes+bytes>262144){fault('Codex output too large');return;}
   outputBytes+=bytes;if(kind==='reasoning')reasoning=true;push({kind,text:parsed.text,itemId:parsed.itemId});
  }
+ const V0160_THREAD_START_KEYS=['activePermissionProfile','approvalPolicy','approvalsReviewer','cwd','disabledPluginIds','instructionSources','model','modelProvider','multiAgentMode','reasoningEffort','runtimeWorkspaceRoots','sandbox','serviceTier','thread'] as const;
+ const V0160_THREAD_KEYS=['agentNickname','agentRole','canAcceptDirectInput','cliVersion','createdAt','cwd','daybreakEnabled','environments','ephemeral','extra','forkedFromId','gitInfo','historyMode','id','model','modelProvider','name','originator','parentThreadId','path','preview','projectId','reasoningEffort','recencyAt','section','sectionEnteredAt','sessionId','source','status','threadSource','turns','updatedAt'] as const;
  function threadOf(value:unknown){
-  if(!obj(value)||!keys(value,['id','sessionId','preview','ephemeral','modelProvider','createdAt'])||!observe('thread',value.id))return false;
+  if(!obj(value)||!keys(value,V0160_THREAD_KEYS)||!observe('thread',value.id))return false;
   if(value.sessionId!==undefined&&!idOk(value.sessionId))return false;
   if(value.preview!==undefined&&(typeof value.preview!=='string'||value.preview.length>1024))return false;
   if(value.ephemeral!==undefined&&typeof value.ephemeral!=='boolean')return false;
@@ -60,8 +62,23 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   if(value.createdAt!==undefined&&typeof value.createdAt!=='string'&&(typeof value.createdAt!=='number'||!Number.isFinite(value.createdAt)))return false;
   return true;
  }
+ const V0160_TURN_KEYS=['completedAt','durationMs','error','id','items','itemsView','startedAt','status'] as const;
+ const V0160_BENIGN_NOTIFICATIONS=new Set([
+  'remoteControl/status/changed',
+  'account/updated',
+  'account/rateLimits/updated',
+  'warning',
+  'mcpServer/startupStatus/updated',
+  'thread/status/changed',
+  'thread/tokenUsage/updated',
+  'item/started',
+  'item/completed',
+  'hook/started',
+  'hook/completed',
+  'error',
+ ]);
  function turnShape(value:unknown,status:'inProgress'|'completed'|'interrupted'|'failed'){
-  if(!obj(value)||!keys(value,['id','status','items','error'])||value.status!==status||!observe('turn',value.id))return false;
+  if(!obj(value)||!keys(value,V0160_TURN_KEYS)||value.status!==status||!observe('turn',value.id))return false;
   if(value.items!==undefined&&(!Array.isArray(value.items)||value.items.length>256))return false;
   if(status==='failed')return obj(value.error)&&keys(value.error,['message'])&&note(value.error.message);
   return value.error===undefined||value.error===null;
@@ -69,30 +86,38 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
  function onNotification(method:string,params:unknown){
   if(failure)return;
   if(method==='thread/started'){if(!obj(params)||!keys(params,['thread'])||!threadOf(params.thread))fault('invalid Codex thread');return;}
-  if(method==='turn/started'){if(!obj(params)||!keys(params,['turn'])||!turnShape(params.turn,'inProgress'))fault('invalid Codex turn');return;}
+  if(method==='turn/started'){if(!obj(params)||!keys(params,['threadId','turn'])||!optionalThread(params.threadId)||!turnShape(params.turn,'inProgress'))fault('invalid Codex turn');return;}
   if(method==='serverRequest/resolved'){
    if(!obj(params)||!keys(params,['threadId','requestId'])||params.threadId!==threadId||!note(params.requestId))fault('invalid Codex notification');
+   return;
+  }
+  if(V0160_BENIGN_NOTIFICATIONS.has(method)){
+   if(!obj(params))fault('invalid Codex notification');
    return;
   }
   if(method==='item/agentMessage/delta'){queueText('text',params);return;}
   if(method==='item/reasoning/textDelta'){queueText('reasoning',params);return;}
   if(method==='turn/completed'){
-   if(!obj(params)||!keys(params,['turn'])||!obj(params.turn)||!['completed','interrupted','failed'].includes(String(params.turn.status))||!turnShape(params.turn,params.turn.status as 'completed'|'interrupted'|'failed')){fault('invalid Codex turn');return;}
+   if(!obj(params)||!keys(params,['threadId','turn'])||!optionalThread(params.threadId)||!obj(params.turn)||!['completed','interrupted','failed'].includes(String(params.turn.status))||!turnShape(params.turn,params.turn.status as 'completed'|'interrupted'|'failed')){fault('invalid Codex turn');return;}
    if(finished||(open&&!open.settled)){fault('Codex turn ended during approval');return;}
    finished=true;push({kind:'done',status:params.turn.status as 'completed'|'interrupted'|'failed'});return;
   }
   fault('unsupported Codex notification');
  }
+ const V0160_FILE_APPROVAL_KEYS=['grantRoot','itemId','reason','startedAtMs','threadId','turnId'] as const;
+ const V0160_COMMAND_APPROVAL_KEYS=['approvalId','availableDecisions','command','commandActions','cwd','environmentId','itemId','kind','networkApprovalContext','proposedExecpolicyAmendment','proposedNetworkPolicyAmendments','reason','startedAtMs','threadId','turnId'] as const;
  function onRequest(method:string,params:unknown){
   const file=method==='item/fileChange/requestApproval';
   if(method!=='item/commandExecution/requestApproval'&&!file){fault('unsupported Codex request');throw Error('unsupported Codex request');}
-  const allowed=file?['itemId','threadId','turnId','reason','grantRoot']:['itemId','threadId','turnId','reason','command','cwd'];
+  const allowed=file?V0160_FILE_APPROVAL_KEYS:V0160_COMMAND_APPROVAL_KEYS;
   if(failure||finished||!turnOpen||!threadId||open||!obj(params)||!keys(params,allowed)||!idOk(params.itemId)||params.threadId!==threadId||!observe('turn',params.turnId)){fault('invalid Codex approval');throw Error('invalid Codex approval');}
-  for(const field of ['reason','command','cwd','grantRoot']){const v=params[field];if(v!==undefined&&!note(v)){fault('invalid Codex approval');throw Error('invalid Codex approval');}}
+  if(params.availableDecisions!==undefined&&!Array.isArray(params.availableDecisions)){fault('invalid Codex approval');throw Error('invalid Codex approval');}
+  for(const field of ['reason','command','cwd','grantRoot']){const v=params[field];if(v!==undefined&&v!==null&&!note(v)){fault('invalid Codex approval');throw Error('invalid Codex approval');}}
+  const approvalId=typeof params.approvalId==='string'&&idOk(params.approvalId)?params.approvalId:params.itemId as string;
   const command=params.command,cwd=params.cwd,reason=params.reason,root=params.grantRoot;
   const description=file?(typeof root==='string'?root:typeof reason==='string'?reason:'file change'):(typeof command==='string'?command:typeof cwd==='string'?cwd:typeof reason==='string'?reason:'command execution');
   return new Promise((resolve,reject)=>{
-   open={id:params.itemId as string,description,expiresAt:new Date(Date.now()+300000).toISOString(),emitted:false,settled:false,resolve,reject};
+   open={id:approvalId,description,expiresAt:new Date(Date.now()+300000).toISOString(),emitted:false,settled:false,resolve,reject};
    push({kind:'approval'});
   });
  }
@@ -113,7 +138,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
   discovery:{inspect},
   activation:{async activate(a:Activation,signal:AbortSignal){
    if(disposed||quarantined||activating||rpc||lease||signal.aborted||a.schemaVersion!=='activation/v1'||a.id!==activationId||a.connectorId!==descriptor.id||a.kind!=='attach'||a.transport!=='stdio'||a.protocol!=='codex-app-server'||a.ownership!=='borrowed'||a.lifecycle!=='one-shot')throw Error('Codex activation rejected');
-   activating=true;const peer=createJsonRpc(config.streams.input,config.streams.output,{onRequest,onNotification,timeoutMs});rpc=peer;
+   activating=true;const peer=createJsonRpc(config.streams.input,config.streams.output,{onRequest,onNotification,timeoutMs,requireJsonRpcVersion:false});rpc=peer;
    try{
     const init=await peer.request('initialize',{clientInfo},signal);
     if(!obj(init)||signal.aborted||disposed)throw Error('invalid Codex initialize result');
@@ -132,7 +157,7 @@ export function createCodexAppServerConnector(config:CodexAppServerConfig):Conne
    const peer=rpc;starting=true;turnOpen=true;
    try{
     const thread=await peer.request('thread/start',{model},signal);
-    if(!obj(thread)||!keys(thread,['thread'])||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
+    if(!obj(thread)||!keys(thread,V0160_THREAD_START_KEYS)||!threadOf(thread.thread)||!idOk((thread.thread as {id:unknown}).id))throw Error('invalid Codex thread');
     threadId=(thread.thread as {id:string}).id;
     const started=await peer.request('turn/start',{threadId,input:[{type:'text',text:request.prompt}]},signal);
     if(!obj(started)||!keys(started,['turn'])||!turnShape(started.turn,'inProgress')||!idOk((started.turn as {id:unknown}).id))throw Error('invalid Codex turn');

@@ -83,7 +83,7 @@ test('command approval stays pending until the host accepts for this call only',
   assert.equal(m.status('r').state,'completed');assert.deepEqual(fx.trace,handshake);
  },rpc=>{
   rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'Bon'});
-  const pending=rpc.request('item/commandExecution/requestApproval',{itemId:'item_cmd',threadId:'thr_1',turnId:'turn_1',command:'git status'},stop).then(value=>{answered=true;rpc.notify('serverRequest/resolved',{threadId:'thr_1',requestId:'req_1'});rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'jour'});rpc.notify('turn/completed',{turn:{id:'turn_1',status:'completed',items:[],error:null}});return value;});
+  const pending=rpc.request('item/commandExecution/requestApproval',{itemId:'item_cmd',threadId:'thr_1',turnId:'turn_1',command:'git status',availableDecisions:['accept','cancel']},stop).then(value=>{answered=true;rpc.notify('serverRequest/resolved',{threadId:'thr_1',requestId:'req_1'});rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'jour'});rpc.notify('turn/completed',{turn:{id:'turn_1',status:'completed',items:[],error:null}});return value;});
   void pending.catch(()=>{});decision=pending;
  });
 });
@@ -107,7 +107,7 @@ test('unknown server traffic fails closed and is never approved',{timeout:15000}
  let commandVerdict=Promise.resolve('pending');
  await withFixture(async fx=>{const stop=signal();await fx.client.ports.activation.activate(activation,stop);await assert.rejects(fx.client.ports.invocation.start(req,stop),/unsupported Codex request/);assert.equal(await commandVerdict,'refused');},rpc=>{commandVerdict=rpc.request('command/exec',{argv:['ls']},signal()).then(()=>'accepted',e=>e instanceof RpcRemoteError?'refused':'other');});
  let approvalVerdict=Promise.resolve('pending');
- await withFixture(async fx=>{const stop=signal();await fx.client.ports.activation.activate(activation,stop);await assert.rejects(fx.client.ports.invocation.start(req,stop),/invalid Codex approval/);assert.equal(await approvalVerdict,'refused');},rpc=>{approvalVerdict=rpc.request('item/commandExecution/requestApproval',{itemId:'item_x',threadId:'thr_1',turnId:'turn_1',command:'ls',commandActions:[]},signal()).then(()=>'accepted',e=>e instanceof RpcRemoteError?'refused':'other');});
+ await withFixture(async fx=>{const stop=signal();await fx.client.ports.activation.activate(activation,stop);await assert.rejects(fx.client.ports.invocation.start(req,stop),/invalid Codex approval/);assert.equal(await approvalVerdict,'refused');},rpc=>{approvalVerdict=rpc.request('item/commandExecution/requestApproval',{itemId:'item_x',threadId:'thr_1',turnId:'turn_1',command:'ls',unexpectedApprovalField:[]},signal()).then(()=>'accepted',e=>e instanceof RpcRemoteError?'refused':'other');});
 });
 test('session, workspace, tools, images and controls never open a thread',{timeout:15000},async()=>{
  await withFixture(async fx=>{
@@ -146,7 +146,7 @@ test('failed turns stay failed and an unobserved turn cannot be released',{timeo
   await fx.client.ports.activation.activate(activation,signal());
   await assert.rejects(fx.client.ports.invocation.start(req,signal()),/invalid Codex thread/);
   assert.deepEqual(fx.trace,['q:initialize','n:initialized','q:thread/start']);
- },undefined,undefined,()=>({thread:{id:'thr_1',historyMode:'none'}}));
+ },undefined,undefined,()=>({thread:{id:'thr_1',unexpectedField:'none'}}));
 });
 test('events wait for deltas that arrive after the turn acknowledgment',{timeout:15000},async()=>{
  let peer:Rpc|undefined;
