@@ -16,7 +16,7 @@ The turn id is `nativeTurnRef`. The thread id is checked against `thread/started
 
 Command and file-change requests are relayed as `approval_required`. The description is the command, otherwise the working directory or the reason; for a file change it is `grantRoot`, otherwise the reason. The host chooses `approve` or `reject`. The adapter then answers `{decision:"accept"}` or `{decision:"decline"}`. It never sends `acceptForSession`, `cancel`, or an exec-policy amendment. No answer is sent until `decide`. The stream stops on the approval; the host finishes that stream, decides, then streams again for `approval_decided` and the rest of the turn. A local presentation window of five minutes is attached to the approval. That is not a deadline from the server.
 
-`command/exec`, command output, dynamic tool calls, and any other method fail the turn. They are not copied into assistant text and they are not approved. A turn that ends while an approval is still unanswered fails closed. `turn/completed` with `interrupted` becomes `cancelled`; `failed` stays `failed` and does not invent a result. Unknown fields on an accepted method are rejected.
+`command/exec`, command output, dynamic tool calls, and any other method fail the turn. They are not copied into assistant text and they are not approved. A turn that ends while an approval is still unanswered fails closed. `turn/completed` with `interrupted` becomes `cancelled`; `failed` stays `failed` and does not invent a result. Unknown fields on an accepted method are rejected. Live `item/commandExecution/requestApproval` may include `availableDecisions`; that field is accepted and ignored. The host still answers only `accept` or `decline`.
 
 ## Limits
 

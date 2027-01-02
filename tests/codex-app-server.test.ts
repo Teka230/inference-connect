@@ -83,7 +83,7 @@ test('command approval stays pending until the host accepts for this call only',
   assert.equal(m.status('r').state,'completed');assert.deepEqual(fx.trace,handshake);
  },rpc=>{
   rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'Bon'});
-  const pending=rpc.request('item/commandExecution/requestApproval',{itemId:'item_cmd',threadId:'thr_1',turnId:'turn_1',command:'git status'},stop).then(value=>{answered=true;rpc.notify('serverRequest/resolved',{threadId:'thr_1',requestId:'req_1'});rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'jour'});rpc.notify('turn/completed',{turn:{id:'turn_1',status:'completed',items:[],error:null}});return value;});
+  const pending=rpc.request('item/commandExecution/requestApproval',{itemId:'item_cmd',threadId:'thr_1',turnId:'turn_1',command:'git status',availableDecisions:['accept','cancel']},stop).then(value=>{answered=true;rpc.notify('serverRequest/resolved',{threadId:'thr_1',requestId:'req_1'});rpc.notify('item/agentMessage/delta',{itemId:'item_1',delta:'jour'});rpc.notify('turn/completed',{turn:{id:'turn_1',status:'completed',items:[],error:null}});return value;});
   void pending.catch(()=>{});decision=pending;
  });
 });

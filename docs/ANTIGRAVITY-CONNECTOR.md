@@ -52,7 +52,8 @@ flowchart LR
 | `antigravity` (`src/antigravity.ts`, **proposé**) | `stdio` (`agy-stream-json`) | `createProcessActivator` (`spawn`, `owned`) | **À construire (`IC-AGY-1..3`)** | Native via `--conversation <id>` (tranche 3) |
 | `codex-app-server` (`src/codex-app-server.ts`) | `stdio` (JSON-RPC 2.0) | Fixture-only (`IC-4`) | Fixture validée | Hors slice actuel |
 | `acp` (`src/acp.ts`) | `stdio` (ACP v2 JSON-RPC) | Fixture-only (`IC-5`) | Fixture validée | Hors slice actuel |
-| Futurs (`cursor`, `vibe`) | `stdio` (`stream-json` / headless) | `createProcessActivator` | Prévu | `--resume` / `--session-id` |
+| `cursor` (`src/cursor.ts`) | `stdio` (`cursor-stream-json`, mode `ask`) | `createProcessActivator` | Tour live vérifié | Native via `--resume <id>` |
+| Futur (`vibe`) | `stdio` (`stream-json` / headless) | `createProcessActivator` | Prévu | `--resume` / `--session-id` |
 
 ---
 
